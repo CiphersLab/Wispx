@@ -38,6 +38,49 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
 | MCP server | `wispx mcp` — usable from Claude Code, Codex, OpenCode and Cursor |
 
+## Download & install (for non-technical users)
+
+> **Not available yet.** There are no public installers to download at the moment.
+> Wispx is in developer preview: the Python brain and Rust clients run from source,
+> while the Electron desktop app is still a UI shell whose brain connection, auto-start
+> and bundled runtime are the next milestone. Publishing one-click installers for
+> everyone is not done yet.
+
+When the first builds are attached to
+[Releases](https://github.com/CiphersLab/Wispx/releases), installing will work like any
+normal desktop app — no terminal, no Python, no Node:
+
+| OS | Installer (planned) | How to install |
+| --- | --- | --- |
+| **Windows 10/11** | `Wispx-Setup-x64.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
+| **macOS 14+** | `Wispx-<version>-<arch>.dmg` | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
+| **Linux x64** | `Wispx-<version>-x86_64.AppImage` or `.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./Wispx-*.deb`. |
+
+### What the first run will ask you (non-technical flow)
+
+1. **Open Wispx** from the tray/menu-bar icon or Start menu.
+2. **Grant the permissions it asks for**, each with a button that opens the right settings
+   page: Screen Recording (so it can see the screen), Accessibility (so it can click and
+   type for you) and Microphone (only if you want to talk). Input Monitoring is requested
+   only if the OS needs it.
+3. **Pick how to power it — no terminal needed:**
+   - **Try Demo** — free, offline, no account or key required.
+   - **Use my OpenCode login** — if you already use OpenCode, sign in once in OpenCode.
+   - **Use my Codex login** — ChatGPT plan through the Codex CLI.
+   - **Paste an API key** — OpenRouter (one key for most models), OpenAI, Anthropic or
+     Gemini; stored in the OS keychain, never in plain files.
+4. **Run the built-in dry run.** Ask something simple like “open the Downloads folder”.
+   Wispx plans the steps and shows where it would act, clicking nothing.
+5. **Go live when ready** — choose a mode (Background is the default), then press
+   **Esc twice** at any time to stop everything.
+
+Until those installers exist, the source-based setup in [Quick start](#quick-start) and the
+per-provider steps in
+[Run with your provider](#run-with-your-provider--step-by-step) are available for
+developers. If you want to help finish the non-technical path, the open work is:
+Electron ↔ brain WebSocket wiring, auto-starting the bundled brain, packaging the Python
+runtime inside each installer, and signed/notarized builds in GitHub Releases.
+
 ## Features
 
 ![Why Wispx: open source MIT, any model including Claude Code, Codex and OpenCode, Windows Linux and macOS, commands run as they stream, safety gate built in, you stay in control.](assets/wispx-feature-why.png)
