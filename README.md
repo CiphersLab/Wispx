@@ -129,7 +129,7 @@ When the dry run looks right, add `--live` and confirm. Esc twice stops everythi
 Use your OpenCode login instead of an API key:
 
 ```bash
-wispx doctor --provider opencode:            # reports the OpenCode CLI and sign-in
+wispx doctor                                   # shows the OpenCode CLI line and sign-in state
 wispx run --dry-run --provider opencode:opencode-go/deepseek-v4.1-flash-fast \
   --text "open the Downloads folder"
 ```
