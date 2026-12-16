@@ -41,16 +41,18 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 ## Download & install (for non-technical users)
 
 Wispx ships as a normal desktop app — **no terminal, no Python, no Node needed**.
-Installers for Windows, macOS and Linux are built by the
+Builds for Windows, macOS and Linux are built by the
 [Desktop release workflow](.github/workflows/desktop-release.yml) (standalone Python
 brain bundled inside the app) and attached to
-[Releases](https://github.com/CiphersLab/Wispx/releases) when a version is tagged.
+[Releases](https://github.com/CiphersLab/Wispx/releases/latest) when a version is tagged.
+
+**Download the latest build:** [github.com/CiphersLab/Wispx/releases/latest](https://github.com/CiphersLab/Wispx/releases/latest) — pick the file for your OS in the table below. Verify it against `SHA256SUMS.txt` on the same release page if you like.
 
 | OS | Installer | How to install |
 | --- | --- | --- |
-| **Windows 10/11** | `Wispx Setup <version>.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
+| **Windows 10/11** | `Wispx.Setup.<version>.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
 | **macOS 14+** | `Wispx-<version>-<arch>.dmg` | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
-| **Linux x64** | `Wispx-<version>-x86_64.AppImage` or `.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./Wispx-*.deb`. |
+| **Linux x64** | `Wispx-<version>.AppImage` or `wispx-desktop_<version>_amd64.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./wispx-desktop_*.deb`. |
 
 > Early builds are unsigned, so the OS may show the warning above once. Current
 > preview builds support **Dry run** and **Drive (live, with confirmation)** using the
