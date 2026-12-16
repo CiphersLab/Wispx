@@ -97,7 +97,7 @@ Voice / text ──┘          ▲ fast yes/no judgments go to the decision mod
   Drive uses your real mouse and keyboard; Guide explains and points but never acts.
 - Password fields are never read or sent.
 - Everything the brain speaks to every client goes over one documented WebSocket protocol
-  (`protocol/freefall-protocol.v1.json`, kept for compatibility).
+  (`protocol/wispx-protocol.v1.json`, kept for compatibility).
 
 ## Repository layout
 
