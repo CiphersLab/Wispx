@@ -9,41 +9,105 @@
   <img src="https://img.shields.io/badge/license-MIT-3b82f6" alt="MIT license">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-8b5cf6" alt="Windows, Linux and macOS">
   <img src="https://img.shields.io/badge/desktop-Electron%20%2B%20React-2dd4bf" alt="Electron + React + TypeScript">
+  <img src="https://img.shields.io/badge/providers-OpenCode%20%C2%B7%20Codex%20%C2%B7%20API%20%C2%B7%20local-f472b6" alt="OpenCode, Codex, API keys and local models">
 </p>
 
-Wispx is an open-source **alternative to OpenAI Skydive**: a voice-and-screen companion
-that works with any model on Windows, Linux and macOS. You speak or type what you want,
-and Wispx plans the steps, flies a companion to the spot on screen and acts — with every
-line checked by a safety gate first. It works with OpenAI, Anthropic, Gemini, OpenRouter,
-DeepSeek, local models, and the CLI plans you already pay for: **Claude Code**,
-**Codex** and **OpenCode**.
+**Wispx** is an open-source **alternative to OpenAI Skydive**: a voice and screen
+companion for **Windows, Linux and macOS** that works with any model. You speak or type
+what you want, and Wispx plans the steps, flies a companion to the right spot on screen
+and acts — with every command line checked by a safety gate first. It works with
+OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local models, and the CLI plans you
+already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 
 > Wispx builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and adds
-> more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app** in
-> `desktop/`, an **OpenCode CLI planner provider** (`opencode:`, verified with OpenCode
-> v2.0.27), new original Wispx brand artwork and a Windows-first setup. The original
-> copyright notice is kept in [LICENSE](LICENSE); credits and the full change list are
-> in [NOTICE](NOTICE).
+> much more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app**
+> in `desktop/`, an **OpenCode CLI planner provider** (`opencode:`, verified with OpenCode
+> v2.0.27), original Wispx brand artwork and a Windows-first setup. The original copyright
+> notice is kept in [LICENSE](LICENSE); credits and the full change list are in
+> [NOTICE](NOTICE).
 
 ## Status
 
 | Part | State |
 | --- | --- |
-| Python brain (`src/wispx`) | Rebranded and runnable; see [Quick start](#quick-start) |
-| Rust clients (`clients/`) | Windows and Linux preview clients; shared protocol and core |
-| Desktop app (`desktop/`) | Electron + React + TypeScript shell built; brain/WebSocket wiring is next (replaces the frozen Swift app in `app/`) |
-| Planner providers | API-key / local vendors, Codex CLI, **OpenCode CLI** (`opencode:`, verified with v2.0.27) |
-| MCP server | `wispx mcp` — usable from Claude Code, Codex and OpenCode |
+| Python brain (`src/wispx`) | Working on Windows, Linux and macOS; test suite passes (8 MSI tests need PowerShell script execution allowed) |
+| Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
+| Desktop app (`desktop/`) | Electron + React + TypeScript shell built (tray, popover, shortcut, modes, settings); brain/WebSocket wiring is next |
+| Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
+| Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI, **OpenCode CLI** |
+| Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
+| MCP server | `wispx mcp` — usable from Claude Code, Codex, OpenCode and Cursor |
+
+## Features
+
+![Why Wispx: open source MIT, any model including Claude Code, Codex and OpenCode, Windows Linux and macOS, commands run as they stream, safety gate built in, you stay in control.](assets/wispx-feature-why.png)
+
+- **Cross-platform desktop app.** An Electron + React + TypeScript shell for Windows,
+  Linux and macOS with a tray icon, popover, global shortcut (`Ctrl+Shift+Space`, or
+  `Cmd+Shift+Space` on macOS), mode switch and provider overview. It replaces the frozen
+  macOS-only Swift app; wiring it to the brain over WebSocket is the current next step.
+
+- **Any model.** One `vendor:model` spec picks the planner: OpenAI, Anthropic, Gemini,
+  OpenRouter, DeepSeek, Vercel, Ollama, LM Studio, vLLM or any OpenAI-compatible server.
+  Or use your **OpenCode** login (`opencode:<provider/model>`), your **Codex CLI**
+  (`codex:<model>` / `chatgpt:<model>`), or an offline demo model.
+
+- **OpenCode CLI provider, locked down.** `opencode:<provider/model>` runs
+  `opencode run --standalone --format json` with a trimmed environment (no API keys), an
+  empty working folder, and an injected lockdown config that denies every tool and
+  disables MCP servers/plugins for that process. It streams command lines, passes
+  screenshots with `--file`, and fails closed if OpenCode reports a tool event. Verified
+  against OpenCode v2.0.27 on Windows. `opencode:` alone uses OpenCode's default model.
+
+- **Continuous screen.** Change-gated, downscaled, timestamped screen frames with a ring
+  buffer. Multi-display aware, with per-app private capture on supported clients.
+
+- **Voice in, voice that can stay local.** Push to talk from the microphone or a WAV
+  file, partial transcripts checked while you speak, optional local Whisper server
+  (`--stt whisper-local`) and on-device speech models (`parakeet:v3`, `canary:180m-flash`,
+  `whisper:small`, `whisper:turbo`).
+
+- **Commands run as they stream.** The planner writes one command per line (`click`,
+  `type`, `press`, `drag`, `scroll`, …) and each line is parsed, risk-checked and
+  dispatched while the model is still writing the next one.
+
+- **Fast decision model.** Bounded questions — is this speech for me, is the step done,
+  is this action risky, is the plan stale — go to a typed decision backend: OpenAI
+  Decisions, structured output from any provider, TypeSafe, NVIDIA Nemotron, or the
+  offline `local` heuristic.
+
+- **Instant commands without a model.** "Scroll down", "next tab", "zoom in", "press
+  cmd+t", "click", "type hello", "open Safari", "again" run in about a millisecond with
+  no model call, through the same safety gate and mode.
+
+- **Four modes, one safety gate.** Dry run, Background, Drive and Guide; Esc twice stops
+  everything; touching the mouse or keyboard pauses where the mode allows it.
+
+- **MCP server and brain server.** `wispx mcp` lets Claude Code, Codex, OpenCode or
+  Cursor observe the screen, start tasks and send commands through the same safety gate.
+  `wispx serve` runs the planner, decision model and task list behind a local WebSocket.
+
+- **Six clocks and replay.** Every action logs observation, transport, inference,
+  dispatch, app response and feedback time to local JSONL. `wispx replay` prints the
+  table; `wispx bench` measures capture and provider latency.
+
+- **Out of your way.** Dry run unless asked otherwise; confirmations before sending,
+  deleting, paying or entering credentials; password fields are never read; no telemetry.
 
 ## Quick start
 
-Requires Python 3.11+.
+Requirements: Python 3.11+; Node 20+ for the Electron desktop app; Rust only for the
+native Windows/Linux clients.
 
 ```bash
+git clone https://github.com/CiphersLab/Wispx.git
+cd Wispx
+
 python -m venv .venv
-.venv/Scripts/activate        # Windows;  source .venv/bin/activate on macOS/Linux
+.venv\Scripts\activate          # Windows;  source .venv/bin/activate on macOS/Linux
 pip install -e ".[dev]"
-wispx doctor
+
+wispx doctor                    # permissions, keys, local servers, CLI plans
 ```
 
 Try the offline demo (no key, no network):
@@ -55,38 +119,244 @@ wispx run --provider fake:demo --decider local --text hi
 Dry run on your real screen with a model key in the environment:
 
 ```bash
-export OPENROUTER_API_KEY=...
+export OPENROUTER_API_KEY=...       # Windows PowerShell: $env:OPENROUTER_API_KEY="..."
 wispx run --dry-run --text "search for Jev in the browser" \
   --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-Add `--live` only when you want it to act; Esc twice stops everything.
+When the dry run looks right, add `--live` and confirm. Esc twice stops everything.
 
-### Providers
+Use your OpenCode login instead of an API key:
 
-| Spec | Uses |
-| --- | --- |
-| `openai:<model>`, `anthropic:<model>`, `gemini:<model>` | Provider APIs |
-| `openrouter:<model>`, `deepseek:<model>`, `vercel:<model>` | Hosted gateways / models |
-| `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | Local or self-hosted servers |
-| `codex:<model>` / `chatgpt:<model>` | Your Codex CLI (ChatGPT plan), locked down |
-| `opencode:<provider/model>` | Your OpenCode CLI and its signed-in providers, locked down (`opencode:` alone uses its default model) |
-| `claude:<model>` | Your Claude Code CLI (Claude subscription) — planned; not built yet |
-| `fake:demo` | Offline scripted model for demos and tests |
+```bash
+wispx doctor --provider opencode:            # reports the OpenCode CLI and sign-in
+wispx run --dry-run --provider opencode:opencode-go/deepseek-v4.1-flash-fast \
+  --text "open the Downloads folder"
+```
 
-Decision models (`--decider`): `local` (offline heuristics), `structured:<provider string>`,
-`openai:gpt-6-luna`, `jev`, `nemotron`.
-
-### Voice
+Talk instead of typing:
 
 ```bash
 wispx run --voice --provider gemini:gemini-3.1-flash-lite
 wispx run --voice-file hello.wav --provider gemini:gemini-3.1-flash-lite
-wispx run --voice-file hola.wav --stt whisper-local --stt-language es
+wispx replay runs/                  # timing table of the last run
 ```
 
-Speech can stay on your machine with `--stt whisper-local` (a local Whisper server on
-loopback) or an on-device speech model installed with `wispx speech-model install <model>`.
+## Desktop app (Electron + React + TypeScript)
+
+```bash
+cd desktop
+npm install
+npm run dev        # development window
+npm run typecheck  # TypeScript
+npm run build      # bundles main, preload and renderer into out/
+npm run dist       # installers via electron-builder (NSIS / DMG / AppImage+deb)
+```
+
+What is in the shell today: tray icon and tooltip, frameless popover window, single
+instance lock, global shortcut, IPC bridge via a context-isolated preload, branded UI
+with companion orb, ask field, hold-to-talk button, mode switch (Dry run / Background /
+Drive / Guide), provider overview and a brain connection card.
+
+Next wiring step: connect the renderer to the Rust client core and Python brain over the
+WebSocket protocol in `protocol/` and start the brain automatically when it is not
+running. The frozen Swift app in `app/` remains the reference for UX and edge cases.
+Packaging config targets NSIS (Windows), DMG (macOS) and AppImage/deb (Linux); installers
+are unsigned until release signing keys are configured.
+
+## Command line
+
+Run `wispx doctor` first. On macOS it reports Screen Recording, Accessibility, Input
+Monitoring and Microphone; on Windows it reports capture, input elevation and the
+microphone extra. It never prints key values, only names and presence.
+
+### Voice that stays on your machine
+
+`--stt whisper-local` turns speech into text on a Whisper server bound to loopback
+(`127.0.0.1` or `::1`). Wispx refuses redirects, ignores proxies for that call, and sends
+no key. The text of your request still goes to the model you picked. Live mode is refused
+while this is on because Live streams the microphone to its model.
+
+```bash
+git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp
+cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_SERVER=ON -DWHISPER_SDL2=OFF -DWHISPER_CURL=OFF
+cmake --build whisper.cpp/build -j 8 --target whisper-server
+curl -L --fail -o whisper.cpp/models/ggml-base.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin
+shasum -a 256 whisper.cpp/models/ggml-base.bin   # 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+whisper.cpp/build/bin/whisper-server --host 127.0.0.1 --port 8178 \
+  --inference-path /v1/audio/transcriptions -l auto -m whisper.cpp/models/ggml-base.bin
+wispx doctor --stt whisper-local
+```
+
+Use a multilingual model (not `.en`) for languages other than English, and `-l auto`
+(server default is English). Another port:
+`WISPX_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:PORT/v1`.
+
+On-device speech models installed by `wispx speech-model install <model>`:
+
+| Model | Download | Notes |
+| --- | --- | --- |
+| `parakeet:v3` | 670 MB | recommended, 25 European languages |
+| `canary:180m-flash` | 580 MB | English, French, German or Spanish, selected with `stt_language` |
+| `whisper:small` | 250 MB | 99 languages, weaker on single words |
+| `whisper:turbo` | 1.1 GB | 99 languages, slower on Intel Macs |
+
+```bash
+wispx speech-model install parakeet:v3
+wispx serve --stt parakeet:v3
+wispx speech-model remove parakeet:v3
+```
+
+Speech language: `--stt-language es` (ISO 639-1; `fr`, `de`, `pt-BR`, `ar`, `zh`, `ja`, …
+or set `stt_language = "fr"` in `~/.config/wispx/config.toml`).
+
+### Per-app notes
+
+Notes are extra instructions for one app only. They are sent only while that app is the
+target or in front, never for other apps, and never turn confirmations off. Up to 10
+apps, 5 notes each, stored in `~/.wispx/app-notes.json`. Set `app_notes = false` to
+disable them.
+
+```bash
+wispx notes add Mail "Sign emails with 'Best, Sam'"
+wispx notes
+wispx notes remove Mail
+wispx notes clear
+```
+
+## Providers and models
+
+| Provider string | Uses |
+| --- | --- |
+| `openai:<model>` | OpenAI Responses API, streamed |
+| `anthropic:<model>` / `claude:<model>` | Anthropic Messages API (API key) |
+| `gemini:<model>` | Google Gemini, streamed |
+| `openrouter:<model>` | Any model on OpenRouter |
+| `deepseek:<model>` | DeepSeek Chat Completions |
+| `vercel:<model>` | Vercel AI Gateway |
+| `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | Local or self-hosted servers |
+| `codex:<model>` / `chatgpt:<model>` | Your Codex CLI (ChatGPT plan), locked down |
+| `opencode:<provider/model>` | Your OpenCode CLI and signed-in providers, locked down; `opencode:` uses its default model |
+| `claude-code:<model>` | Claude Code CLI plan — planned; not built yet |
+| `fake:demo` | Offline scripted model for demos and tests |
+| `openai-realtime:<model>`, `gemini-live:<model>`, `gemini-computer-use:<model>` | Realtime / computer-use models |
+
+Keys are read from environment variables at call time and are never stored in config:
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY`,
+`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `AI_GATEWAY_API_KEY`, … Use another variable
+name with `--key-env anthropic=MY_CLAUDE_KEY`. See `.env.example`.
+
+Decision models (`--decider`):
+
+| Spec | Uses |
+| --- | --- |
+| `local` | Offline heuristics (fallback when no key is set) |
+| `structured:<provider string>` | JSON answers from any provider above |
+| `openai:gpt-6-luna` | OpenAI Decisions API |
+| `jev` / `jev:openrouter:typesafe/jev-1.14` | TypeSafe (direct or through OpenRouter) |
+| `nemotron` | NVIDIA Nemotron on your own vLLM/SGLang server, text only |
+| `opencode:<model>` | Works through the OpenCode provider as a structured answerer when its output is plain text |
+
+### OpenCode CLI in detail
+
+- **Discovery:** `opencode_bin` config or `WISPX_OPENCODE_BIN` (must be absolute and
+  trusted), else usual install folders, else absolute `PATH` folders. A cloned repo's
+  `wispx.toml` may not set `opencode_bin`.
+- **Isolation:** trimmed environment (no provider keys), empty working folder,
+  `OPENCODE_CONFIG_PROJECT_DISABLE=1`, and `OPENCODE_CONFIG_CONTENT` replaces the user's
+  config for that process: `permissions: * → deny`, `policies: tool.use → deny`, updates
+  and sharing off, and a private `wispx-planner` agent carrying the system prompt.
+- **Fail closed:** any tool event or error event stops the step with `ProviderError`; a
+  non-zero exit reports a redacted stderr tail; timeouts stop the child process.
+- **Images:** every screen frame is written to a temp JPEG and attached with `--file`,
+  then deleted after the turn.
+- **No credential access:** Wispx only runs the CLI the user already signed in with; it
+  never reads or prints OpenCode's credentials or raw output.
+
+### Claude Code
+
+Anthropic API access works today with `anthropic:<model>` (or the `claude:<model>` alias
+using `ANTHROPIC_API_KEY`). A subscription-plan Claude Code CLI provider (`claude-code:`)
+is planned but not built: it needs verification against the installed CLI, and
+Anthropic's terms restrict routing Claude plans through third-party apps, so this will be
+opt-in and clearly labelled if added.
+
+## Live mode (preview)
+
+Live mode keeps one realtime multimodal model connected: it hears you continuously, sees
+the screen as it changes (about one frame per second while you talk, fewer when idle)
+and acts through tool calls while you are still speaking.
+
+- **Tools:** `act` runs command lines; `find` resolves a described target from the
+  target app's accessibility tree first and falls back to a grounding model; `check`
+  asks the decision model whether something is done; `say` shows text; `task` hands
+  longer multi-step work to the regular planner.
+- **Same safety:** every action passes the same gate — confirmations for send, delete,
+  payment and credentials, Dry run/Background/Drive modes, Esc twice. Raw coordinates are
+  accepted only near something `find` returned.
+- **Privacy:** Live streams voice and screen to the Live model while on. Private mode
+  captures and reads only the chosen app, masks the rest, and never reads password field
+  values.
+- **Providers:** `live_provider` in `wispx.toml`: `gemini-live:<model>` (default) or
+  `openai-realtime:<model>`; `qwen:<model>` (Qwen Omni realtime) is experimental and
+  untested; `fake:fixture` runs offline for tests.
+- **Try it:** turn on **Live** in the desktop app, or headless:
+  `app/build/wispx-client connect --target-app FixtureApp --mode background --live`.
+  `wispx bench live` compares Live mode with the planner loop on `FixtureApp`.
+
+## Use it from other agents (MCP)
+
+`wispx mcp` serves the Model Context Protocol over stdio. For HTTP, set
+`WISPX_MCP_TOKEN` to a random secret and start `wispx mcp --http 127.0.0.1:8766`; send
+`Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put
+provider keys in the environment the server starts in.
+
+**Claude Code**
+
+```bash
+claude mcp add wispx -- wispx mcp
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.wispx]
+command = "wispx"
+args = ["mcp"]
+```
+
+**OpenCode** (`~/.config/opencode/opencode.json`)
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "wispx": { "type": "local", "command": ["wispx", "mcp"] }
+    }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{ "mcpServers": { "wispx": { "command": "wispx", "args": ["mcp"] } } }
+```
+
+| Tool | What it does |
+| --- | --- |
+| `wispx_observe` | Latest screen frame plus label, mode and tasks |
+| `wispx_run_task` | Start a task (`text`, `mode`, optional `provider` and `decider`); returns a task id |
+| `wispx_task_status`, `wispx_tasks` | Follow one task or list them |
+| `wispx_act` | Send command lines, validated and passed through the safety gate |
+| `wispx_decide` | Ask the decision model typed questions about the current frame |
+| `wispx_point` | Hand one mouse step to the optional pointer lane |
+| `wispx_stop` | Stop the planner and cancel pending commands |
+| `wispx_set_mode` | Switch between `dry-run`, `background`, `drive` and `guide` while idle |
+
+Run `wispx serve` with a client connected and the MCP server drives it through the same
+brain. With no client connected, it captures the screen itself and runs in dry-run only.
 
 ## How it works
 
@@ -100,28 +370,106 @@ Voice / text ──┘          ▲ fast yes/no judgments go to the decision mod
 
 - Commands run line by line as the model streams them.
 - Sending, deleting, paying and entering credentials ask first; Esc twice stops everything.
-- Dry-run posts nothing; Background acts in the target app without moving your pointer;
-  Drive uses your real mouse and keyboard; Guide explains and points but never acts.
 - Password fields are never read or sent.
-- Everything the brain speaks to every client goes over one documented WebSocket protocol
-  (`protocol/wispx-protocol.v1.json`, kept for compatibility).
+- Everything the brain says to every client goes over one documented WebSocket protocol
+  (`protocol/wispx-protocol.v1.json`, kept compatible with the upstream protocol).
+
+**Why it feels fast:** continuous change-gated screen frames instead of screenshot
+turns; line-by-line dispatch so the first click runs while the second line is still being
+written; quick judgments on a small decision model; risk checks that overlap with
+streaming. `wispx bench` and `wispx bench live` measure your own capture and provider
+latency locally.
 
 ## Four modes, one safety gate
 
 ![Wispx modes: Dry run plans and posts nothing; Background acts in the target app while your pointer stays put; Drive uses your real mouse and keyboard; Guide explains, points and draws but never clicks or types.](assets/wispx-feature-modes.png)
 
-| Mode | What it does | Your pointer |
-| --- | --- | --- |
-| **Dry run** | Plans every step and shows where it would act. Posts nothing. | untouched |
-| **Background** | Acts inside the target app through accessibility. | never moves |
-| **Drive** | Uses your real mouse and keyboard. Move it to take over. | moves — you take over |
-| **Guide** | Explains, points and draws on screen. Never acts. | never moves |
+| Mode | What it does | Your pointer | When you touch mouse/keyboard |
+| --- | --- | --- | --- |
+| **Dry run** | Plans the input and shows where it would act. Posts nothing. | untouched | current command stops |
+| **Background** (default) | Acts in the target app through accessibility, or sends input only to that app. | never moves | nothing — keep working elsewhere |
+| **Drive** | Uses the real mouse and keyboard. Needs "Allow Drive mode" consent. | moves | you take over; held keys/buttons released |
+| **Guide** | Answers "how do I…?", points, labels, circles, highlights or draws arrows. Never acts. | never moves | nothing |
 
-Esc twice stops everything in every mode, and password fields are never read or sent.
+The companion shows what Wispx is doing at a glance: Idle, Listening, Thinking, Working,
+Paused, Error and Done. In every mode, **Esc twice** within a second stops everything.
+
+## Safety
+
+- **Background by default in the app.** The command line stays dry-run unless you pass
+  `--live` and confirm. Dry run posts nothing; Drive requires explicit consent.
+- **Asks before what you cannot undo.** Sending a message or email, deleting, purchases
+  and payments, and entering credentials ask first. Everything else runs without a prompt.
+  Settings can turn confirmations off entirely; deny rules stay.
+- **Your input wins.** In Drive and Dry run, moving the mouse or typing stops the agent.
+  In Background you can keep working elsewhere; Esc twice still stops it.
+- **Passwords stay out.** Secure and password fields are never read, listed or sent.
+- **MCP stays local.** HTTP binds to `127.0.0.1` and requires a bearer token. Anyone with
+  the token can use the same brain and see screen images — share only with trusted clients.
+- **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the
+  providers you choose; use a local model if nothing should leave the machine.
+
+## What leaves your computer
+
+While Wispx runs, it streams your screen to the model you pick. The first time, one
+screen says so before any frame is sent, and while connected the app indicators show
+where data goes ("Screen → OpenAI", "Shared with OpenAI when you ask").
+
+| What | Whole screen (default) | Private mode (one app) |
+| --- | --- | --- |
+| Screen frames | Every window on the display you use | That app's windows only, the rest black |
+| Voice | While you hold the talk shortcut, or always while Live is on | Same |
+| Accessibility text | The app being acted on; never password fields | That app only; never password fields |
+
+| Who gets it | What | How often |
+| --- | --- | --- |
+| Your planner provider (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, …) | Newest frame, task, accessibility text, your notes for the app in use | Once per planning turn |
+| Your CLI plan (OpenCode, Codex) | Prompt, attached screen images, system prompt through the local CLI; the CLI forwards them to its configured model provider | Once per planning turn |
+| Live model (Google by default, or OpenAI) | Voice and screen | About one frame a second while Live is on |
+| Your local model | Everything stays on your machine | — |
+
+Keys are read from the environment by the CLI brain, and in the desktop app will be kept
+out of renderer/window code. They are never written to logs, and provider errors that
+echo a key are scrubbed before display.
+
+## Command grammar
+
+```
+move X Y            click X Y [left|right|middle] [xN]     double X Y
+drag X1 Y1 X2 Y2    scroll X Y DX DY                        type "text"
+press KEY[+KEY]     hold KEY | release KEY                  wait MS
+hold mouse [left|right|middle] | release mouse
+inspect X Y W H     say "short spoken reply"                done "summary"
+task add "..." | task activate ID | task done ID | note "..."
+point "Click the \"Apply\" button"   (pointer lane, when configured)
+press #N            type #N "text"      focus #N             (accessibility element N)
+open "Safari"       open "Downloads"                        (open an app or a folder)
+open "https://example.com"   open "mailto:hello@example.com"  (web page or mail draft)
+point X Y ["label"] | point #N ["label"]                    (Guide mode: show, never act)
+circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear   (overlay ink)
+```
+
+**Instant commands** skip the model and run through the same gate and mode:
+
+| Say or type | Runs |
+| --- | --- |
+| scroll up / down [N], scroll down a bit | `scroll` at the pointer or screen centre |
+| next tab, previous tab | `press control+tab`, `press control+shift+tab` |
+| zoom in, zoom out | `press cmd+=`, `press cmd+-` |
+| press cmd+t, press return | `press ...` |
+| click, double click, right click | at the pointer when you release the talk shortcut |
+| type hello, type "see you at 5, ok" | `type "..."` |
+| open Safari, open the Downloads folder | `open "..."` |
+| open example.com, open github.com/trending | opens in the default browser |
+| open mailto:hello@example.com?subject=Hi&body=… | starts a mail draft (`subject` and `body` only) |
+| again, a little more | repeats the last scroll (or half) within 15 seconds |
+
+Coordinates are screenshot pixels; the executor maps them to screen points. With a
+target app, each turn lists that app's accessibility elements as `#N` so the model can
+act by element number instead of guessing pixels. The app re-checks the element before
+acting and refuses if it changed.
 
 ## Why Wispx
-
-![Why Wispx: open source MIT, any model including Claude Code, Codex and OpenCode, Windows Linux and macOS, commands run as they stream, safety gate built in, you stay in control.](assets/wispx-feature-why.png)
 
 Wispx is an open-source alternative to OpenAI Skydive that is not tied to one vendor or
 one operating system.
@@ -129,7 +477,7 @@ one operating system.
 |  | Wispx | OpenAI Skydive | HeyClicky |
 | --- | --- | --- | --- |
 | Open source | Yes, MIT | No | No (an old MIT snapshot exists) |
-| Models | Any: OpenAI, Anthropic, Gemini, OpenRouter, local, Claude Code, Codex, OpenCode | OpenAI only | Chosen by the vendor |
+| Models | Any: OpenAI, Anthropic, Gemini, OpenRouter, local, Codex, OpenCode | OpenAI only | Chosen by the vendor |
 | Platforms | Windows, Linux and macOS | macOS | macOS and Windows |
 | Price | Free, you pay your model usage | ChatGPT Pro, from $100 a month | Free tier, $20 and $100 plans |
 
@@ -148,34 +496,45 @@ assets/           Wispx logo, README artwork and icons (generated by scripts/bra
 scripts/          build, packaging and brand scripts
 ```
 
-## Desktop app
+## Development
 
 ```bash
-cd desktop
-npm install
-npm run dev          # Electron shell (React + TypeScript)
-npm run typecheck && npm run build
+# Brain
+python -m pytest -q
+
+# Desktop shell
+cd desktop && npm install && npm run typecheck && npm run build
+
+# Rust clients (needs Rust + the pinned toolchain)
+cargo test --manifest-path clients/Cargo.toml --locked
 ```
 
-The shell has the tray icon, popover window, `Ctrl+Shift+Space` shortcut, mode
-switch (Dry run / Background / Drive / Guide), provider overview and branding.
-The next step is wiring it to the Rust client core and brain over the existing
-protocol. See [`desktop/README.md`](desktop/README.md).
+- `tests/test_opencode_provider.py` covers the OpenCode provider against a stub CLI;
+  `wispx doctor` reports the local OpenCode install.
+- `scripts/brand/generate_brand.py` regenerates the logo and app icons;
+  `scripts/brand/generate_readme_art.py` regenerates the README artwork.
+- On Windows, the MSI packaging tests require PowerShell script execution to be allowed
+  (`Set-ExecutionPolicy -Scope Process Bypass`).
 
-## Brand assets
+## FAQ
 
-The Wispx mark — a single luminous "W" wisp with a companion spark at its tip — is
-generated from `scripts/brand/generate_brand.py`:
+**Do I need an API key?** Not to try it: `fake:demo` runs offline, local models need no
+key, and `opencode:` uses your existing OpenCode login. For real API work, OpenRouter is
+one key for most models; OpenAI, Anthropic and Gemini keys work directly.
 
-```bash
-python scripts/brand/generate_brand.py
-```
+**Where do keys go?** The CLI reads them from environment variables. They are never
+written to config files; provider errors that echo a key are scrubbed before display.
 
-Outputs live in `assets/brand/` (`wispx-mark.svg`, lockups, `wispx-icon-*.png`,
-`wispx-icon.ico`) and `assets/`.
+**What leaves my computer?** Your screen frames, voice while talking or in Live, and
+target-app accessibility text go to the provider you chose. Local models and
+`whisper-local` keep those on your machine. There is no telemetry.
 
-## License
+**Can another agent use Wispx?** Yes — add `wispx mcp` as a local MCP server in Claude
+Code, Codex, OpenCode or Cursor. See [Use it from other agents](#use-it-from-other-agents-mcp).
 
-MIT — see [LICENSE](LICENSE). Original work Copyright (c) 2026 Freefall contributors;
-fork modifications Copyright (c) 2026 Wispx contributors. See [NOTICE](NOTICE) for
-attribution and the list of changes.
+## License and credits
+
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Ciphers Lab, Freefall contributors and
+Wispx contributors. Fork changes and upstream credits (including the Windows key mapping
+from aievolutionpl/Voice-control-agent, NVIDIA Parakeet/Canary speech models under
+CC BY 4.0, OpenAI Whisper and ONNX conversions) are listed in [NOTICE](NOTICE).
