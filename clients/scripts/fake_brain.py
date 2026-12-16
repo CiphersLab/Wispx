@@ -13,8 +13,8 @@ import sys
 
 from websockets.asyncio.server import serve
 
-from freefall.config import Config
-from freefall.server import Hub
+from wispx.config import Config
+from wispx.server import Hub
 
 
 async def main(args) -> None:

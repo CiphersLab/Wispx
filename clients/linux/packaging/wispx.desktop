@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Wispx
+Comment=Open-source computer-use agent: full screen by default, Private mode for one app
+Exec=wispx
+Icon=wispx
+Terminal=true
+Categories=Utility;

@@ -1,0 +1,34 @@
+appId: ai.wispx.app
+productName: Wispx
+copyright: Copyright (c) 2026 Wispx contributors
+directories:
+  buildResources: resources
+  output: release
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources
+    to: resources
+asar: true
+win:
+  target:
+    - nsis
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Wispx
+mac:
+  target:
+    - dmg
+  icon: resources/icon.png
+  category: public.app-category.productivity
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: resources/icon.png
+  category: Utility
+  maintainer: Wispx contributors

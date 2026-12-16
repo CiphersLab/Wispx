@@ -7,14 +7,14 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from freefall import cli, providers
-from freefall.act import backend
-from freefall.act.quartz import DryRunBackend
-from freefall.capture import backends, displays
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
-from freefall.telemetry import read_run
-from freefall.types import DisplayGeometry
+from wispx import cli, providers
+from wispx.act import backend
+from wispx.act.quartz import DryRunBackend
+from wispx.capture import backends, displays
+from wispx.config import Config
+from wispx.providers.fake import FakeProvider
+from wispx.telemetry import read_run
+from wispx.types import DisplayGeometry
 
 
 @pytest.mark.parametrize("when", ["startup", "between turns", "during turn"])

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 360" width="1180" height="360" role="img" aria-label="Wispx">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0A0F22"/><stop offset="1" stop-color="#18163E"/></linearGradient>
+    <linearGradient id="stroke" gradientUnits="userSpaceOnUse" x1="208" y1="0" x2="800" y2="0"><stop offset="0.0" stop-color="rgb(45,212,191)"/><stop offset="0.48" stop-color="rgb(56,189,248)"/><stop offset="1.0" stop-color="rgb(167,139,250)"/></linearGradient>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFF"/><stop offset="0.55" stop-color="#E0F2FE"/><stop offset="1" stop-color="#7DD3FC"/></radialGradient>
+    <filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="38"/></filter>
+  </defs>
+  <g transform="translate(20 40) scale(0.274)">
+    <rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>
+    <path d="M 256 344 C 272.0 395.3, 310.7 631.3, 352 652 C 393.3 672.7, 453.7 468.0, 504 468 C 554.3 468.0, 612.7 672.7, 654 652 C 695.3 631.3, 735.7 395.3, 752 344" fill="none" stroke="url(#stroke)" stroke-width="150" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" filter="url(#b)"/>
+    <path d="M 256 344 C 272.0 395.3, 310.7 631.3, 352 652 C 393.3 672.7, 453.7 468.0, 504 468 C 554.3 468.0, 612.7 672.7, 654 652 C 695.3 631.3, 735.7 395.3, 752 344" fill="none" stroke="url(#stroke)" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 256 344 C 272.0 395.3, 310.7 631.3, 352 652 C 393.3 672.7, 453.7 468.0, 504 468 C 554.3 468.0, 612.7 672.7, 654 652 C 695.3 631.3, 735.7 395.3, 752 344" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="0.22" transform="translate(0,-18)"/>
+    <circle cx="764" cy="262" r="52" fill="url(#spark)"/>
+  </g>
+  <text x="344" y="256" font-family="'Segoe UI','Inter',system-ui,-apple-system,sans-serif" font-size="244" font-weight="700" letter-spacing="10" fill="#0B1226">wispx</text>
+</svg>

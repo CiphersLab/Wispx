@@ -10,10 +10,10 @@ import asyncio
 
 import pytest
 
-from freefall import instant
-from freefall.commands import Command, Rejected, parse_line, quote
-from freefall.safety.gate import SafetyGate
-from freefall.types import Frame
+from wispx import instant
+from wispx.commands import Command, Rejected, parse_line, quote
+from wispx.safety.gate import SafetyGate
+from wispx.types import Frame
 from brain_host import as_brain_host
 
 

@@ -23,13 +23,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from freefall.update import FEED_REPO as REPO  # the one place the feed repo is named
+from wispx.update import FEED_REPO as REPO  # the one place the feed repo is named
 
-MANIFEST = "freefall-update.json"
+MANIFEST = "wispx-update.json"
 NAMES = {
-    "macos-arm64": "Freefall-macOS.dmg",
-    "windows-x64": "Freefall-windows-x64.msi",
-    "linux-x86_64": "Freefall-linux-x86_64.AppImage",
+    "macos-arm64": "Wispx-macOS.dmg",
+    "windows-x64": "Wispx-windows-x64.msi",
+    "linux-x86_64": "Wispx-linux-x86_64.AppImage",
 }
 
 
