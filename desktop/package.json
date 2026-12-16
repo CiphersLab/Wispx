@@ -2,8 +2,16 @@
   "name": "wispx-desktop",
   "version": "0.1.0",
   "description": "Wispx desktop app: a voice-and-screen companion that works with any model.",
+  "homepage": "https://github.com/CiphersLab/Wispx",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CiphersLab/Wispx.git"
+  },
   "main": "./out/main/index.js",
-  "author": "Wispx contributors",
+  "author": {
+    "name": "Wispx contributors",
+    "email": "wispx@users.noreply.github.com"
+  },
   "license": "MIT",
   "private": true,
   "scripts": {
