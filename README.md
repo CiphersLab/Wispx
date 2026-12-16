@@ -1,24 +1,29 @@
 <p align="center">
-  <img src="assets/wispx-logo-light.png" alt="Wispx" width="460">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wispx-readme-hero-dark.png">
+    <img src="assets/wispx-readme-hero-light.png" alt="Wispx — Talk, it clicks. Open-source alternative to OpenAI Skydive: a voice-and-screen companion for Windows, Linux and macOS that works with any model." width="880">
+  </picture>
 </p>
-
-<p align="center"><strong>A voice-and-screen companion that works with any model — on Windows, Linux and macOS.</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-3b82f6" alt="MIT license">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-8b5cf6" alt="Windows, Linux and macOS">
+  <img src="https://img.shields.io/badge/desktop-Electron%20%2B%20React-2dd4bf" alt="Electron + React + TypeScript">
 </p>
 
-Wispx is an open-source voice and screen agent: you speak or type what you want, and it
-plans the steps, flies a companion to the spot on screen and acts — with every line
-checked by a safety gate first. It works with OpenAI, Anthropic, Gemini, OpenRouter,
+Wispx is an open-source **alternative to OpenAI Skydive**: a voice-and-screen companion
+that works with any model on Windows, Linux and macOS. You speak or type what you want,
+and Wispx plans the steps, flies a companion to the spot on screen and acts — with every
+line checked by a safety gate first. It works with OpenAI, Anthropic, Gemini, OpenRouter,
 DeepSeek, local models, and the CLI plans you already pay for: **Claude Code**,
 **Codex** and **OpenCode**.
 
-> Wispx is a rebranded, cross-platform fork of
-> [Freefall](https://github.com/walidboulanouar/freefall) (MIT). The original copyright
-> notice is kept in [LICENSE](LICENSE); credit and fork changes are listed in
-> [NOTICE](NOTICE).
+> Wispx builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and adds
+> more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app** in
+> `desktop/`, an **OpenCode CLI planner provider** (`opencode:`, verified with OpenCode
+> v2.0.27), new original Wispx brand artwork and a Windows-first setup. The original
+> copyright notice is kept in [LICENSE](LICENSE); credits and the full change list are
+> in [NOTICE](NOTICE).
 
 ## Status
 
@@ -85,6 +90,8 @@ loopback) or an on-device speech model installed with `wispx speech-model instal
 
 ## How it works
 
+![Wispx architecture: screen stream and voice feed a planner model; a fast decision model answers quick judgments; each command line passes a safety gate and goes to the OS executor, and fresh frames flow back.](assets/wispx-feature-how-it-works.png)
+
 ```
 Screen stream ─┐
                ├─▶ Planner model (one command per line) ─▶ Safety gate ─▶ Executor (OS client)
@@ -99,6 +106,35 @@ Voice / text ──┘          ▲ fast yes/no judgments go to the decision mod
 - Everything the brain speaks to every client goes over one documented WebSocket protocol
   (`protocol/wispx-protocol.v1.json`, kept for compatibility).
 
+## Four modes, one safety gate
+
+![Wispx modes: Dry run plans and posts nothing; Background acts in the target app while your pointer stays put; Drive uses your real mouse and keyboard; Guide explains, points and draws but never clicks or types.](assets/wispx-feature-modes.png)
+
+| Mode | What it does | Your pointer |
+| --- | --- | --- |
+| **Dry run** | Plans every step and shows where it would act. Posts nothing. | untouched |
+| **Background** | Acts inside the target app through accessibility. | never moves |
+| **Drive** | Uses your real mouse and keyboard. Move it to take over. | moves — you take over |
+| **Guide** | Explains, points and draws on screen. Never acts. | never moves |
+
+Esc twice stops everything in every mode, and password fields are never read or sent.
+
+## Why Wispx
+
+![Why Wispx: open source MIT, any model including Claude Code, Codex and OpenCode, Windows Linux and macOS, commands run as they stream, safety gate built in, you stay in control.](assets/wispx-feature-why.png)
+
+Wispx is an open-source alternative to OpenAI Skydive that is not tied to one vendor or
+one operating system.
+
+|  | Wispx | OpenAI Skydive | HeyClicky |
+| --- | --- | --- | --- |
+| Open source | Yes, MIT | No | No (an old MIT snapshot exists) |
+| Models | Any: OpenAI, Anthropic, Gemini, OpenRouter, local, Claude Code, Codex, OpenCode | OpenAI only | Chosen by the vendor |
+| Platforms | Windows, Linux and macOS | macOS | macOS and Windows |
+| Price | Free, you pay your model usage | ChatGPT Pro, from $100 a month | Free tier, $20 and $100 plans |
+
+Details for other products as of December 2026.
+
 ## Repository layout
 
 ```
@@ -108,7 +144,7 @@ clients/          Rust workspace: core, windows, linux, protocol, brain gate/lin
 desktop/          Electron + React + TypeScript desktop app (replaces app/)
 app/              frozen macOS Swift app, kept as UX/behaviour reference
 protocol/         WebSocket protocol spec
-assets/           Wispx logo and brand assets (generated by scripts/brand/generate_brand.py)
+assets/           Wispx logo, README artwork and icons (generated by scripts/brand/)
 scripts/          build, packaging and brand scripts
 ```
 
