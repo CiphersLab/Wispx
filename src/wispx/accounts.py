@@ -25,6 +25,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,14 +130,15 @@ def run_status(argv: list[str], env: dict[str, str], cwd: str, timeout: float = 
     """(exit code, output) or None when it could not start or ran past `timeout`.
     The CLI runs in its own process group, so a child it left behind is stopped too."""
     try:
+        spawn = chatgpt._spawn_argv(argv[0], argv[1:])
         p = subprocess.Popen(
-            argv,
+            spawn,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=env,
             cwd=cwd,
-            start_new_session=True,
+            start_new_session=sys.platform != "win32",
         )
     except OSError:
         return None

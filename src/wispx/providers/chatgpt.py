@@ -41,6 +41,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import tempfile
 from collections import deque
 from glob import glob
 from pathlib import Path
@@ -133,6 +135,32 @@ _TRUSTED_GIDS = {0, 80}  # wheel, admin
 _SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 
 
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def _candidate_names() -> list[str]:
+    """Executable names to look for in each folder (Windows has shims)."""
+    if _is_windows():
+        return ["codex.exe", "codex.cmd", "codex.bat"]
+    return ["codex"]
+
+
+def _spawn_argv(codex: str, args: Sequence[str]) -> list[str]:
+    """On Windows a `.cmd`/`.bat` npm shim must go through cmd.exe."""
+    if _is_windows() and Path(codex).suffix.lower() in {".cmd", ".bat"}:
+        comspec = os.environ.get("COMSPEC") or "cmd.exe"
+        return [comspec, "/d", "/s", "/c", "call", codex, *args]
+    return [codex, *args]
+
+
+def _system_path() -> list[str]:
+    if _is_windows():
+        root = os.environ.get("SYSTEMROOT") or r"C:\Windows"
+        return [str(Path(root) / "System32"), root]
+    return _SYSTEM_PATH
+
+
 def _candidate_dirs(home: Path) -> list[str]:
     """Where `codex` usually lives. Searched before PATH, so an earlier PATH
     folder cannot shadow a normal install."""
@@ -145,13 +173,25 @@ def _candidate_dirs(home: Path) -> list[str]:
         str(home / ".volta/bin"),
         str(home / ".cargo/bin"),
     ]
+    if _is_windows():
+        local = os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
+        appdata = os.environ.get("APPDATA") or str(home / "AppData" / "Roaming")
+        dirs = [
+            str(Path(local) / "Programs" / "codex"),
+            str(Path(appdata) / "npm"),
+            str(home / ".codex" / "bin"),
+            str(home / ".bun" / "bin"),
+            str(home / ".cargo" / "bin"),
+            str(Path(local) / "Microsoft" / "WindowsApps"),
+        ]
+        return dirs
     dirs += sorted(glob(str(home / ".nvm/versions/node/*/bin")), reverse=True)
     return dirs
 
 
 def ownership_issue() -> str | None:
-    """Windows needs a native ownership check before we can trust a CLI."""
-    if not hasattr(os, "getuid"):
+    """Only a non-Windows platform without POSIX ownership APIs is refused."""
+    if not _is_windows() and not hasattr(os, "getuid"):
         return (
             "Wispx could not find a trusted Codex CLI because file ownership checks "
             "are unavailable on this platform. Choose another provider."
@@ -160,7 +200,11 @@ def ownership_issue() -> str | None:
 
 
 def _safe_owner(path: Path) -> bool:
-    """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
+    """POSIX: owned by root or this user, not writable by others (or by a group
+    that is not wheel/admin). Windows: existing folder (ACL checks need a native
+    dependency; install paths are trusted and relative/temp paths are refused)."""
+    if _is_windows():
+        return path.exists()
     if ownership_issue():
         return False
     try:
@@ -175,7 +219,10 @@ def _safe_owner(path: Path) -> bool:
 def trusted_executable(path: str | Path) -> str | None:
     """`path` itself (absolute, unresolved) when it is an executable file that
     nobody but root, admins or this user can replace: the file, its folder,
-    and the file and folder a symlink points to. Else None."""
+    and the file and folder a symlink points to. Else None.
+
+    Windows: an absolute `.exe`/`.cmd`/`.bat` path outside the OS temp folder
+    (npm installs `codex.cmd`; native installs `codex.exe`)."""
     p = Path(path)
     if not p.is_absolute():
         return None
@@ -183,7 +230,16 @@ def trusted_executable(path: str | Path) -> str | None:
         real = p.resolve(strict=True)
     except (OSError, RuntimeError):
         return None
-    if not real.is_file() or not os.access(real, os.X_OK):
+    if not real.is_file():
+        return None
+    if _is_windows():
+        if real.suffix.lower() not in {".exe", ".cmd", ".bat", ".com"}:
+            return None
+        temp = os.path.realpath(tempfile.gettempdir())
+        if os.path.normcase(str(real)).startswith(os.path.normcase(temp) + os.sep):
+            return None
+        return str(p)
+    if not os.access(real, os.X_OK):
         return None
     if all(_safe_owner(x) for x in {p.parent, real, real.parent}):
         return str(p)
@@ -225,9 +281,10 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = trusted_executable(os.path.join(folder, "codex"))
-        if found:
-            return found
+        for name in _candidate_names():
+            found = trusted_executable(os.path.join(folder, name))
+            if found:
+                return found
     return None
 
 
@@ -253,6 +310,28 @@ _ENV_KEEP = {
     "no_proxy",
     "all_proxy",
     "__CF_USER_TEXT_ENCODING",
+    # Windows essentials (needed to start cmd.exe, find shims/node and auth config)
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "COMSPEC",
+    "PATHEXT",
+    "OS",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "USERNAME",
+    "USERDOMAIN",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
 }
 
 
@@ -266,12 +345,17 @@ def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None =
         os.path.dirname(codex),
         os.path.dirname(os.path.realpath(codex)),
         *_candidate_dirs(home or Path.home()),
-        *_SYSTEM_PATH,
+        *_system_path(),
     ]
     path: list[str] = []
     for f in folders:
         if f not in path and os.path.isdir(f) and _safe_owner(Path(f)):
             path.append(f)
+    if _is_windows():
+        # cmd.exe must be able to find the node.exe next to an npm .cmd shim.
+        for d in _path_dirs(env):
+            if d not in path and os.path.isdir(d) and any(os.path.exists(os.path.join(d, n)) for n in _candidate_names()):
+                path.append(d)
     out["PATH"] = os.pathsep.join(path)
     return out
 
@@ -281,7 +365,7 @@ def _run(argv: list[str], timeout: float = 15) -> subprocess.CompletedProcess | 
     folder (no project config from wherever the brain was started)."""
     try:
         return subprocess.run(
-            argv,
+            _spawn_argv(argv[0], argv[1:]),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -447,9 +531,10 @@ class ProcessTransport(Transport):
         self._err_task: asyncio.Task | None = None
 
     async def start(self) -> None:
+        spawn = _spawn_argv(self.argv[0], self.argv[1:])
         try:
             self.proc = await asyncio.create_subprocess_exec(
-                *self.argv,
+                *spawn,
                 cwd=self.cwd,
                 env=self.env,
                 stdin=asyncio.subprocess.PIPE,

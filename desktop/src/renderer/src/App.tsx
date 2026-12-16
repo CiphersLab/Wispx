@@ -75,7 +75,7 @@ function ShieldIcon() {
 const PROVIDER_OPTIONS: { id: ProviderType; title: string; note: string }[] = [
   { id: 'demo', title: 'Demo (free)', note: 'Scripted offline model. No account, no key, no network.' },
   { id: 'opencode', title: 'OpenCode', note: 'Uses the OpenCode login already on this computer.' },
-  { id: 'codex', title: 'Codex (ChatGPT plan)', note: 'Uses your signed-in Codex CLI. macOS/Linux only for now.' },
+  { id: 'codex', title: 'Codex (ChatGPT plan)', note: 'Uses your signed-in Codex CLI. Works on Windows, macOS and Linux.' },
   { id: 'api', title: 'API key', note: 'OpenRouter, OpenAI, Anthropic or Gemini. Stored encrypted in the OS.' },
   { id: 'local', title: 'Local model', note: 'Ollama, LM Studio or vLLM. Everything stays on your machine.' }
 ]
@@ -312,14 +312,17 @@ export default function App() {
           <div className="option-card">
             <div className="option-head">
               <strong>Use my OpenCode login</strong>
-              <span className="tag ready">no API key</span>
+              <span className="tag ready">free models</span>
             </div>
-            <p>Uses the OpenCode CLI already signed in on this computer.</p>
+            <p>
+              Uses the OpenCode CLI already signed in on this computer. Free models are available — look for names
+              ending in <code>-free</code>, e.g. <code>opencode/deepseek-v4.1-flash-free</code>.
+            </p>
             <input
               className="field-input"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="Model (optional), e.g. opencode-go/deepseek-v4.1-flash-fast"
+              placeholder="opencode/deepseek-v4.1-flash-free (blank = OpenCode default)"
               spellCheck={false}
             />
             <button className="btn full" onClick={quickOpencode}>
@@ -371,10 +374,10 @@ export default function App() {
                 className="field-input"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="opencode-go/deepseek-v4.1-flash-fast (blank = OpenCode default)"
+                placeholder="opencode/deepseek-v4.1-flash-free (blank = OpenCode default)"
                 spellCheck={false}
               />
-              <small>Needs `opencode auth login` done once in a terminal.</small>
+              <small>Free models: pick a name ending in -free from `opencode models`. Needs `opencode auth login` done once in a terminal.</small>
             </label>
           )}
 
@@ -388,7 +391,7 @@ export default function App() {
                 placeholder="Blank uses Codex's default model"
                 spellCheck={false}
               />
-              <small>Uses your ChatGPT plan through the Codex CLI. On Windows this provider is unavailable for now.</small>
+              <small>Uses your ChatGPT plan through the Codex CLI (`codex login`). Works on Windows, macOS and Linux.</small>
             </label>
           )}
 

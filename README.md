@@ -16,8 +16,15 @@
 companion for **Windows, Linux and macOS** that works with any model. You speak or type
 what you want, and Wispx plans the steps, flies a companion to the right spot on screen
 and acts — with every command line checked by a safety gate first. It works with
-OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local models, and the CLI plans you
-already pay for: **OpenCode** and **Codex** today (Claude Code planned).
+OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local models, and CLI plans: **OpenCode**
+(including **free models** — no API key needed), **Codex** (Windows, macOS and Linux) and
+**Claude Code** (planned).
+
+<p align="center">
+  <img src="assets/wispx-app-onboarding.png" alt="Wispx desktop app onboarding: Try the free demo or use your OpenCode login with free models" width="320">
+  &nbsp;&nbsp;
+  <img src="assets/wispx-app-electron.png" alt="Wispx Electron desktop app running a Dry run task and showing planned commands" width="320">
+</p>
 
 > Wispx builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and adds
 > much more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app**
@@ -34,7 +41,7 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 | Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
 | Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup; runs the bundled Python brain for Dry run and Drive (live, with confirmation) on Windows/Linux/macOS; packaged by the Desktop release workflow. Background/Guide, voice capture and the native client come next |
 | Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
-| Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI, **OpenCode CLI** |
+| Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI (Windows, macOS, Linux), **OpenCode CLI** (free models available) |
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
 | MCP server | `wispx mcp` — usable from Claude Code, Codex, OpenCode and Cursor |
 
@@ -54,10 +61,13 @@ brain bundled inside the app) and attached to
 | **macOS 14+** | `Wispx-<version>-<arch>.dmg` | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
 | **Linux x64** | `Wispx-<version>.AppImage` or `wispx-desktop_<version>_amd64.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./wispx-desktop_*.deb`. |
 
-> Early builds are unsigned, so the OS may show the warning above once. Current
-> preview builds support **Dry run** and **Drive (live, with confirmation)** using the
-> bundled Python brain; Background/Guide modes, voice capture and the native desktop
-> client are still in progress.
+> Early builds are unsigned by default, so the OS may show the warning above once.
+> The release workflow supports Windows code signing and Apple notarization when the
+> certificates are added as repository secrets (`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`,
+> `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`, `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` /
+> `APPLE_TEAM_ID`). Current preview builds support **Dry run** and **Drive (live, with
+> confirmation)** using the bundled Python brain; Background/Guide modes, voice capture
+> and the native desktop client are still in progress.
 
 ### First run (non-technical flow)
 
@@ -65,8 +75,9 @@ brain bundled inside the app) and attached to
 2. **Choose how Wispx thinks** on the welcome screen:
    - **Try the free demo** — offline, no account, no key. Runs a scripted model on your
      real screen in Dry run.
-   - **Use my OpenCode login** — if you already use OpenCode on this computer, optionally
-     type a model name (leave blank for OpenCode's default).
+   - **Use my OpenCode login** — if you already use OpenCode on this computer, paste a
+     **free model** name such as `opencode/deepseek-v4.1-flash-free` (or leave blank for
+     OpenCode's default). **This path costs nothing per request.**
    - **Use an API key or local model** — OpenRouter, OpenAI, Anthropic or Gemini (key is
      stored encrypted with your OS credential storage), or Ollama / LM Studio / vLLM.
 3. **Ask something** in plain language, e.g. “open the Downloads folder”. Wispx starts
@@ -90,6 +101,127 @@ git push origin desktop-v0.1.0
 or run **Actions → Desktop release → Run workflow** to build downloadable artifacts
 without creating a release. Signing/notarization certificates can be added to the
 repository later; until then installers are unsigned.
+
+## Free setup: install OpenCode + Wispx together (no API key)
+
+Wispx can run **completely free** — no OpenAI, Anthropic or OpenRouter key — by using
+**OpenCode's free models** (model names ending in `-free`, for example
+`opencode/deepseek-v4.1-flash-free`). OpenCode provides the free models; availability and
+limits are set by OpenCode and can change over time.
+
+### Step 1 — Install OpenCode
+
+- **Windows 10/11 x64:** download OpenCode's standalone CLI zip:
+  <https://opencode.ai/update/api/latest/cli/opencode/opencode-windows-x64.zip>
+  (ARM64: `opencode-windows-arm64.zip`). Extract `opencode.exe` into
+  `%USERPROFILE%\.opencode\bin\` — create that folder if it does not exist. Wispx
+  searches this folder automatically (or put the folder on your `PATH`). Check it in
+  PowerShell:
+
+  ```powershell
+  New-Item -ItemType Directory -Force "$env:USERPROFILE\.opencode\bin" | Out-Null
+  Expand-Archive "$env:USERPROFILE\Downloads\opencode-windows-x64.zip" -DestinationPath "$env:USERPROFILE\.opencode\bin" -Force
+  & "$env:USERPROFILE\.opencode\bin\opencode.exe" --version
+  ```
+
+  If the zip extracts into a subfolder, move `opencode.exe` directly into
+  `%USERPROFILE%\.opencode\bin\`.
+
+- **macOS / Linux:**
+
+  ```bash
+  curl -fsSL https://opencode.ai/v2/install | bash
+  opencode --version
+  ```
+
+  Homebrew on macOS: `brew install anomalyco/tap/opencode-v2`. Standalone binaries for
+  macOS (Apple silicon / Intel) and Linux (x64 / arm64, glibc / musl) are linked at
+  <https://opencode.ai/docs/>.
+
+### Step 2 — Sign in to OpenCode
+
+```bash
+opencode auth login      # choose OpenCode Console (or a provider you already use)
+opencode auth list       # should show a stored account
+```
+
+Wispx never reads OpenCode's credentials; it only asks OpenCode's own status command and
+runs its CLI.
+
+### Step 3 — Pick a free model
+
+```bash
+opencode models
+```
+
+On Windows PowerShell filter with `opencode models | Select-String free`; on macOS/Linux
+use `opencode models | grep free`. Pick any name ending in `-free`, for example
+`opencode/deepseek-v4.1-flash-free`, `opencode/mimo-v2.6-flash-free`,
+`opencode/hy4-flash-free` or `opencode/nemotron-3.5-lightning-free`. Smoke-test your
+choice:
+
+```bash
+opencode run -m opencode/deepseek-v4.1-flash-free "Reply with OK"
+```
+
+### Step 4 — Connect OpenCode to the Wispx desktop app
+
+1. Install Wispx for your OS from [Releases](https://github.com/CiphersLab/Wispx/releases/latest).
+2. Open Wispx and on the welcome screen choose **Use my OpenCode login**.
+3. Paste the free model name, e.g. `opencode/deepseek-v4.1-flash-free` (or leave it
+   blank to use OpenCode's default model), then click **Connect OpenCode**.
+4. Ask a task such as `open the Downloads folder`. Wispx starts in **Dry run** and shows
+   the planned commands in the task panel; nothing is clicked.
+5. When ready, select **Drive**, enter the task and confirm. Press **Esc twice** to stop.
+   Sending, deleting, paying and password fields still ask first.
+
+**If Wispx says it cannot find OpenCode** (for example a custom install folder), add this
+to `~/.config/wispx/config.toml` on macOS/Linux, or
+`C:\Users\<you>\.config\wispx\config.toml` on Windows, or set the `WISPX_OPENCODE_BIN`
+environment variable:
+
+```toml
+opencode_bin = "C:\\Users\\<you>\\.opencode\\bin\\opencode.exe"
+```
+
+### Step 5 — Optional: use OpenCode as an MCP host for Wispx
+
+You can also let OpenCode's own agent call Wispx (observe the screen, run a task, stop)
+by adding Wispx as a local MCP server in `~/.config/opencode/opencode.json`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "wispx": { "type": "local", "command": ["wispx", "mcp"] }
+    }
+  }
+}
+```
+
+See [Use it from other agents (MCP)](#use-it-from-other-agents-mcp) for the tool list.
+The `wispx` command is available when you install the Python brain from source
+(`pip install -e .`, see [Quick start](#quick-start)); the desktop app bundles its own
+copy for running tasks.
+
+### Optional: same free model from the command line
+
+```bash
+wispx doctor   # OpenCode CLI line should say signed in
+wispx run --dry-run --decider local \
+  --provider opencode:opencode/deepseek-v4.1-flash-free \
+  --text "open the Downloads folder"
+```
+
+### Troubleshooting the free setup
+
+| Symptom | Fix |
+| --- | --- |
+| `OpenCode CLI not found` | Put `opencode.exe` in `%USERPROFILE%\.opencode\bin\` or set `opencode_bin` / `WISPX_OPENCODE_BIN` to its full path. On macOS/Linux confirm `which opencode` works. |
+| `not signed in` | Run `opencode auth login`, then `opencode auth list`. |
+| Model error / model not found | Run `opencode models` again and pick a current name ending in `-free` (free models change). |
+| Task runs but nothing happens in Dry run | Expected — Dry run never clicks. Use **Drive** after confirming. |
+| OpenCode window/URL error | Update OpenCode to the latest version (`opencode upgrade`). Tested with v2.0.27 and model `opencode-go/deepseek-v4.1-flash-fast`; `-free` variants use the same provider path. |
 
 ## Features
 
@@ -272,10 +404,10 @@ event fails the step. If Wispx cannot find the binary, set
 `--provider codex:<model>` or `--provider chatgpt:<model>` picks a specific Codex model;
 without one it uses Codex's default. Like the OpenCode provider, Codex runs locked down
 (read-only, no shell/apps/MCP, one command-output tool) and every line still passes the
-safety gate.
-
-> The Codex provider checks file ownership with POSIX APIs and currently refuses to run
-> on Windows; use OpenCode, a local model, or an API key there.
+safety gate. On Windows, Wispx finds native `codex.exe` installs and npm `codex.cmd`
+shims (`%APPDATA%\npm`, `%LOCALAPPDATA%\Programs\codex`, or `PATH`) and runs `.cmd`
+shims through `cmd.exe` with a trimmed environment. The same Codex sign-in works on
+Windows, macOS and Linux.
 
 ### Claude (Anthropic)
 

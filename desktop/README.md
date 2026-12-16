@@ -74,9 +74,20 @@ On a Windows machine without administrator/symlink rights, electron-builder's
 `winCodeSign` extraction may fail; pass
 `--config.win.signAndEditExecutable=false` for a local unsigned build.
 
-Installers are unsigned for now. Maintainers publish builds by pushing a
-`desktop-v*` tag or running **Actions → Desktop release** manually; see the workflow for
-the artifact list.
+Installers are unsigned until signing secrets are configured. The release workflow signs
+automatically when these repository secrets exist:
+
+- `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` — Windows Authenticode `.pfx` certificate
+  (base64 or path URL accepted by electron-builder)
+- `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD` — Apple Developer ID Application `.p12`
+- `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` — macOS notarization
+
+Without them it builds unsigned artifacts (SmartScreen / “Open Anyway” required once).
+Without certificates no trusted signature can be produced — a self-signed certificate
+does not remove those warnings.
+
+Maintainers publish builds by pushing a `desktop-v*` tag or running
+**Actions → Desktop release** manually; see the workflow for the artifact list.
 
 ## Current capabilities
 
@@ -89,6 +100,9 @@ the artifact list.
 - **Dry run** never posts input. **Drive** asks for an explicit confirmation before live
   input. **Background** and **Guide** are disabled until the native client core is wired
   in (the CLI runner does not implement them).
+- Provider choices include **free OpenCode models** (`-free` model names), **Codex** on
+  Windows/macOS/Linux (Windows uses trusted `.exe`/`.cmd` shims), API keys encrypted in the
+  OS credential store, or local models.
 - Voice capture and the companion overlay are not in this shell yet; the frozen Swift
   reference lives in `../app/`.
 
