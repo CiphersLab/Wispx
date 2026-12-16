@@ -32,7 +32,7 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 | --- | --- |
 | Python brain (`src/wispx`) | Working on Windows, Linux and macOS; test suite passes (8 MSI tests need PowerShell script execution allowed) |
 | Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
-| Desktop app (`desktop/`) | Electron + React + TypeScript shell built (tray, popover, shortcut, modes, settings); brain/WebSocket wiring is next |
+| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup; runs the bundled Python brain for Dry run and Drive (live, with confirmation) on Windows/Linux/macOS; packaged by the Desktop release workflow. Background/Guide, voice capture and the native client come next |
 | Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
 | Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI, **OpenCode CLI** |
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
@@ -40,46 +40,54 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 
 ## Download & install (for non-technical users)
 
-> **Not available yet.** There are no public installers to download at the moment.
-> Wispx is in developer preview: the Python brain and Rust clients run from source,
-> while the Electron desktop app is still a UI shell whose brain connection, auto-start
-> and bundled runtime are the next milestone. Publishing one-click installers for
-> everyone is not done yet.
+Wispx ships as a normal desktop app — **no terminal, no Python, no Node needed**.
+Installers for Windows, macOS and Linux are built by the
+[Desktop release workflow](.github/workflows/desktop-release.yml) (standalone Python
+brain bundled inside the app) and attached to
+[Releases](https://github.com/CiphersLab/Wispx/releases) when a version is tagged.
 
-When the first builds are attached to
-[Releases](https://github.com/CiphersLab/Wispx/releases), installing will work like any
-normal desktop app — no terminal, no Python, no Node:
-
-| OS | Installer (planned) | How to install |
+| OS | Installer | How to install |
 | --- | --- | --- |
-| **Windows 10/11** | `Wispx-Setup-x64.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
+| **Windows 10/11** | `Wispx Setup <version>.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
 | **macOS 14+** | `Wispx-<version>-<arch>.dmg` | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
 | **Linux x64** | `Wispx-<version>-x86_64.AppImage` or `.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./Wispx-*.deb`. |
 
-### What the first run will ask you (non-technical flow)
+> Early builds are unsigned, so the OS may show the warning above once. Current
+> preview builds support **Dry run** and **Drive (live, with confirmation)** using the
+> bundled Python brain; Background/Guide modes, voice capture and the native desktop
+> client are still in progress.
+
+### First run (non-technical flow)
 
 1. **Open Wispx** from the tray/menu-bar icon or Start menu.
-2. **Grant the permissions it asks for**, each with a button that opens the right settings
-   page: Screen Recording (so it can see the screen), Accessibility (so it can click and
-   type for you) and Microphone (only if you want to talk). Input Monitoring is requested
-   only if the OS needs it.
-3. **Pick how to power it — no terminal needed:**
-   - **Try Demo** — free, offline, no account or key required.
-   - **Use my OpenCode login** — if you already use OpenCode, sign in once in OpenCode.
-   - **Use my Codex login** — ChatGPT plan through the Codex CLI.
-   - **Paste an API key** — OpenRouter (one key for most models), OpenAI, Anthropic or
-     Gemini; stored in the OS keychain, never in plain files.
-4. **Run the built-in dry run.** Ask something simple like “open the Downloads folder”.
-   Wispx plans the steps and shows where it would act, clicking nothing.
-5. **Go live when ready** — choose a mode (Background is the default), then press
-   **Esc twice** at any time to stop everything.
+2. **Choose how Wispx thinks** on the welcome screen:
+   - **Try the free demo** — offline, no account, no key. Runs a scripted model on your
+     real screen in Dry run.
+   - **Use my OpenCode login** — if you already use OpenCode on this computer, optionally
+     type a model name (leave blank for OpenCode's default).
+   - **Use an API key or local model** — OpenRouter, OpenAI, Anthropic or Gemini (key is
+     stored encrypted with your OS credential storage), or Ollama / LM Studio / vLLM.
+3. **Ask something** in plain language, e.g. “open the Downloads folder”. Wispx starts
+   in **Dry run**: it plans the steps and shows what it would do, clicking nothing.
+4. **See the plan** in the task panel. For Dry run nothing on your computer is touched.
+5. **Go live when ready**: pick **Drive**, type a request, and confirm the warning.
+   Wispx then controls your real mouse and keyboard; press **Esc twice** at any time to
+   stop. Sending, deleting, paying and passwords still ask first.
 
-Until those installers exist, the source-based setup in [Quick start](#quick-start) and the
-per-provider steps in
-[Run with your provider](#run-with-your-provider--step-by-step) are available for
-developers. If you want to help finish the non-technical path, the open work is:
-Electron ↔ brain WebSocket wiring, auto-starting the bundled brain, packaging the Python
-runtime inside each installer, and signed/notarized builds in GitHub Releases.
+Background and Guide modes, push-to-talk microphone capture and the companion overlay
+arrive with the native desktop client. The `desktop/README.md` explains the packaging
+workflow and local builds.
+
+To publish installers, maintainers tag a version:
+
+```bash
+git tag desktop-v0.1.0
+git push origin desktop-v0.1.0
+```
+
+or run **Actions → Desktop release → Run workflow** to build downloadable artifacts
+without creating a release. Signing/notarization certificates can be added to the
+repository later; until then installers are unsigned.
 
 ## Features
 
@@ -370,16 +378,27 @@ npm run build      # bundles main, preload and renderer into out/
 npm run dist       # installers via electron-builder (NSIS / DMG / AppImage+deb)
 ```
 
-What is in the shell today: tray icon and tooltip, frameless popover window, single
-instance lock, global shortcut, IPC bridge via a context-isolated preload, branded UI
-with companion orb, ask field, hold-to-talk button, mode switch (Dry run / Background /
-Drive / Guide), provider overview and a brain connection card.
+What works today:
 
-Next wiring step: connect the renderer to the Rust client core and Python brain over the
-WebSocket protocol in `protocol/` and start the brain automatically when it is not
-running. The frozen Swift app in `app/` remains the reference for UX and edge cases.
-Packaging config targets NSIS (Windows), DMG (macOS) and AppImage/deb (Linux); installers
-are unsigned until release signing keys are configured.
+- Onboarding that needs no terminal: **Try the free demo**, **Use my OpenCode login**
+  (optional model), or **API key / local model** setup. API keys are encrypted with
+  Electron `safeStorage` (OS credential storage) in the main process and only passed to
+  the bundled brain as an environment variable; they are never shown again or written to
+  logs. Provider and model preferences live in the app's user-data folder.
+- A tray app with frameless popover, single-instance lock, global shortcut
+  (`Ctrl+Shift+Space`, or `Cmd+Shift+Space` on macOS) and a branded UI.
+- Real task runs: the main process starts the bundled standalone Python brain
+  (`resources/brain/wispx(.exe)`, built with PyInstaller) via `wispx run`, streams its
+  plan/result lines into the task panel, and supports **Stop**. **Dry run** never posts
+  input; **Drive** runs live only after an explicit confirmation dialog. **Background**
+  and **Guide** are shown as coming with the native client.
+- Packaging via electron-builder: NSIS on Windows, DMG on macOS, AppImage + deb on Linux.
+  `desktop/README.md` has the bundle and release instructions.
+
+Next steps: add the native client core for Background/Guide modes, push-to-talk voice
+capture, the companion overlay, and the permission onboarding flow. The frozen Swift app
+in `app/` remains the reference for UX and edge cases. Installers are unsigned until
+release signing keys/certificates are configured.
 
 ## Command line
 
@@ -721,6 +740,11 @@ python -m pytest -q
 
 # Desktop shell
 cd desktop && npm install && npm run typecheck && npm run build
+
+# Bundle the Python brain and build a local installer (from the repo root)
+.venv/Scripts/python -m PyInstaller --noconfirm --clean --onefile --name wispx \
+  --distpath desktop/brain --collect-submodules wispx scripts/bundle_entry.py
+cd desktop && npx electron-builder --publish never   # installers in desktop/release/
 
 # Rust clients (needs Rust + the pinned toolchain)
 cargo test --manifest-path clients/Cargo.toml --locked

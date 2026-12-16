@@ -1,12 +1,46 @@
-import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
+import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, shell, safeStorage } from 'electron'
+import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const APP_ID = 'ai.wispx.app'
 const POPOVER_WIDTH = 420
 const POPOVER_HEIGHT = 640
 
+type ProviderType = 'demo' | 'opencode' | 'codex' | 'api' | 'local'
+type ApiProvider = 'openrouter' | 'openai' | 'anthropic' | 'gemini'
+type RunMode = 'dry-run' | 'drive' | 'background' | 'guide'
+
+interface StoredPrefs {
+  providerType: ProviderType
+  model: string
+  apiProvider: ApiProvider
+  apiModel: string
+  decider: string
+  encryptedKey?: string
+  configured: boolean
+}
+
+const DEFAULT_PREFS: StoredPrefs = {
+  providerType: 'demo',
+  model: '',
+  apiProvider: 'openrouter',
+  apiModel: 'anthropic/claude-haiku-5.5',
+  decider: 'local',
+  configured: false
+}
+
+const API_DEFAULTS: Record<ApiProvider, { model: string; env: string; label: string }> = {
+  openrouter: { model: 'anthropic/claude-haiku-5.5', env: 'OPENROUTER_API_KEY', label: 'OpenRouter' },
+  openai: { model: 'gpt-6-luna', env: 'OPENAI_API_KEY', label: 'OpenAI' },
+  anthropic: { model: 'claude-haiku-5-5', env: 'ANTHROPIC_API_KEY', label: 'Anthropic' },
+  gemini: { model: 'gemini-3.1-flash-lite', env: 'GEMINI_API_KEY', label: 'Gemini' }
+}
+
 let popover: BrowserWindow | null = null
 let tray: Tray | null = null
+let activeRun: ChildProcessWithoutNullStreams | null = null
+let prefsCache: StoredPrefs | null = null
 
 function resourcePath(name: string): string {
   return app.isPackaged
@@ -14,10 +48,129 @@ function resourcePath(name: string): string {
     : join(__dirname, '../../resources', name)
 }
 
+function prefsPath(): string {
+  return join(app.getPath('userData'), 'preferences.json')
+}
+
+function loadPrefs(): StoredPrefs {
+  if (prefsCache) return prefsCache
+  try {
+    const raw = JSON.parse(readFileSync(prefsPath(), 'utf8')) as Partial<StoredPrefs>
+    prefsCache = { ...DEFAULT_PREFS, ...raw }
+  } catch {
+    prefsCache = { ...DEFAULT_PREFS }
+  }
+  // validate enums
+  if (!['demo', 'opencode', 'codex', 'api', 'local'].includes(prefsCache.providerType)) prefsCache.providerType = 'demo'
+  if (!['openrouter', 'openai', 'anthropic', 'gemini'].includes(prefsCache.apiProvider)) prefsCache.apiProvider = 'openrouter'
+  return prefsCache
+}
+
+function savePrefs(prefs: StoredPrefs): void {
+  prefsCache = prefs
+  mkdirSync(app.getPath('userData'), { recursive: true })
+  writeFileSync(prefsPath(), JSON.stringify(prefs, null, 2), { encoding: 'utf8' })
+}
+
+function encryptKey(key: string): string {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('OS credential encryption is not available on this system')
+  return safeStorage.encryptString(key).toString('base64')
+}
+
+function decryptKey(): string | null {
+  const prefs = loadPrefs()
+  if (!prefs.encryptedKey) return null
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null
+    return safeStorage.decryptString(Buffer.from(prefs.encryptedKey, 'base64'))
+  } catch {
+    return null
+  }
+}
+
+function providerSpec(prefs: StoredPrefs): string {
+  const m = prefs.model.trim()
+  switch (prefs.providerType) {
+    case 'demo':
+      return 'fake:demo'
+    case 'opencode':
+      if (!m) return 'opencode:'
+      return m.startsWith('opencode:') ? m : `opencode:${m}`
+    case 'codex':
+      if (!m) return 'codex:'
+      return m.startsWith('codex:') || m.startsWith('chatgpt:') ? m : `codex:${m}`
+    case 'api': {
+      const model = prefs.apiModel.trim() || API_DEFAULTS[prefs.apiProvider].model
+      return `${prefs.apiProvider}:${model}`
+    }
+    case 'local':
+      if (!m) return ''
+      return m.includes(':') ? m : `ollama:${m}`
+  }
+}
+
+function providerLabel(prefs: StoredPrefs): string {
+  switch (prefs.providerType) {
+    case 'demo':
+      return 'Demo (free, offline)'
+    case 'opencode':
+      return 'OpenCode CLI'
+    case 'codex':
+      return 'Codex CLI (ChatGPT plan)'
+    case 'api':
+      return `${API_DEFAULTS[prefs.apiProvider].label} API key`
+    case 'local':
+      return 'Local model'
+  }
+}
+
+function findCli(): { path: string | null; tried: string[] } {
+  const exe = process.platform === 'win32' ? 'wispx.exe' : 'wispx'
+  const cwd = process.cwd()
+  const candidates: string[] = []
+  if (process.env.WISPX_CLI) candidates.push(process.env.WISPX_CLI)
+  if (app.isPackaged) {
+    candidates.push(join(process.resourcesPath, 'brain', exe))
+  } else {
+    // repo layout: desktop/out/main -> repo root
+    const repo = join(__dirname, '..', '..', '..')
+    candidates.push(join(repo, '.venv', 'Scripts', exe))
+    candidates.push(join(repo, '.venv', 'bin', exe))
+    candidates.push(join(repo, 'clients', 'target', 'release', exe))
+    candidates.push(join(cwd, '.venv', 'Scripts', exe))
+    candidates.push(join(cwd, '.venv', 'bin', exe))
+  }
+  for (const c of candidates) {
+    if (c && existsSync(c)) return { path: c, tried: candidates }
+  }
+  return { path: null, tried: candidates }
+}
+
+function publicState() {
+  const prefs = loadPrefs()
+  const cli = findCli()
+  return {
+    version: app.getVersion(),
+    platform: process.platform,
+    electron: process.versions.electron,
+    cli: { available: Boolean(cli.path), path: cli.path ?? '' },
+    prefs: {
+      providerType: prefs.providerType,
+      model: prefs.model,
+      apiProvider: prefs.apiProvider,
+      apiModel: prefs.apiModel,
+      decider: prefs.decider,
+      configured: prefs.configured,
+      keyStored: Boolean(prefs.encryptedKey),
+      providerSpec: providerSpec(prefs),
+      providerLabel: providerLabel(prefs)
+    }
+  }
+}
+
 function positionPopover(win: BrowserWindow): void {
   const area = screen.getPrimaryDisplay().workArea
   const trayBounds = tray?.getBounds()
-  // Windows/Linux tray sits at a screen edge; macOS menu bar is at the top.
   let x = area.x + area.width - POPOVER_WIDTH - 12
   let y = area.y + area.height - POPOVER_HEIGHT - 12
   if (trayBounds && trayBounds.width > 0) {
@@ -110,21 +263,149 @@ function registerShortcuts(): void {
   const accelerator = process.platform === 'darwin' ? 'Command+Shift+Space' : 'Control+Shift+Space'
   const ok = globalShortcut.register(accelerator, togglePopover)
   if (!ok) {
-    // Fall back to another uncommon combination rather than failing silently.
     globalShortcut.register(process.platform === 'darwin' ? 'Command+Alt+Space' : 'Control+Alt+Space', togglePopover)
   }
 }
 
+function cleanDecider(_value: unknown): string {
+  // The local decider needs no key and always works; provider-specific deciders are configured later.
+  return 'local'
+}
+
+function buildRunArgs(prefs: StoredPrefs, text: string, mode: RunMode, confirmLive: boolean): string[] {
+  const spec = providerSpec(prefs)
+  if (!spec) throw new Error('Choose a provider in Settings first.')
+  const args = ['run', '--text', text, '--provider', spec, '--decider', cleanDecider(prefs.decider)]
+  if (mode === 'dry-run') {
+    args.push('--dry-run')
+  } else if (mode === 'drive') {
+    if (!confirmLive) throw new Error('Live control needs confirmation first.')
+    args.push('--live', '--yes-live')
+  } else {
+    throw new Error('Background and Guide modes need the native desktop client and are coming soon. Use Dry run or Drive.')
+  }
+  return args
+}
+
 function registerIpc(): void {
-  ipcMain.handle('wispx:app-info', () => ({
-    version: app.getVersion(),
-    platform: process.platform,
-    electron: process.versions.electron
-  }))
+  ipcMain.handle('wispx:app-info', () => publicState())
+
   ipcMain.on('wispx:hide', () => popover?.hide())
+
   ipcMain.handle('wispx:open-external', (_event, url: unknown) => {
     if (typeof url === 'string' && url.startsWith('https://')) return shell.openExternal(url)
     return false
+  })
+
+  ipcMain.handle('wispx:get-state', () => publicState())
+
+  ipcMain.handle('wispx:save-prefs', (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') throw new Error('Invalid settings')
+    const p = payload as Record<string, unknown>
+    const previous = loadPrefs()
+    const providerType = (typeof p.providerType === 'string' ? p.providerType : previous.providerType) as ProviderType
+    if (!['demo', 'opencode', 'codex', 'api', 'local'].includes(providerType)) throw new Error('Unknown provider type')
+    const apiProvider = (typeof p.apiProvider === 'string' ? p.apiProvider : previous.apiProvider) as ApiProvider
+    if (!['openrouter', 'openai', 'anthropic', 'gemini'].includes(apiProvider)) throw new Error('Unknown API provider')
+
+    const next: StoredPrefs = {
+      providerType,
+      apiProvider,
+      model: typeof p.model === 'string' ? p.model.trim().slice(0, 200) : previous.model,
+      apiModel: typeof p.apiModel === 'string' ? p.apiModel.trim().slice(0, 200) : previous.apiModel,
+      decider: 'local',
+      encryptedKey: previous.encryptedKey,
+      configured: true
+    }
+    if (providerType === 'api') {
+      const key = typeof p.apiKey === 'string' ? p.apiKey.trim() : ''
+      if (key) {
+        if (key.length < 8) throw new Error('That API key looks too short')
+        next.encryptedKey = encryptKey(key)
+      } else if (!next.encryptedKey) {
+        throw new Error('Paste an API key to continue')
+      }
+    }
+    if (providerType === 'local' && !next.model) throw new Error('Enter a local model spec, e.g. ollama:qwen3-vl:8b')
+    savePrefs(next)
+    return publicState()
+  })
+
+  ipcMain.handle('wispx:run', (event, payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>
+    const text = typeof p.text === 'string' ? p.text.trim() : ''
+    if (!text) throw new Error('Ask Wispx something first')
+    if (text.length > 4000) throw new Error('That request is too long')
+    const mode = (typeof p.mode === 'string' ? p.mode : 'dry-run') as RunMode
+    const confirmLive = p.confirmLive === true
+    if (activeRun) throw new Error('Wispx is already working on a task')
+    const prefs = loadPrefs()
+    const cli = findCli()
+    if (!cli.path) {
+      return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app or build the brain bundle.' }
+    }
+    let args: string[]
+    try {
+      args = buildRunArgs(prefs, text, mode, confirmLive)
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    if (prefs.providerType === 'api') {
+      const key = decryptKey()
+      if (key) env[API_DEFAULTS[prefs.apiProvider].env] = key
+      else return { ok: false, error: 'No API key is saved. Add one in Settings.' }
+    }
+    const cwd = app.getPath('userData')
+    mkdirSync(cwd, { recursive: true })
+    const sender = event.sender
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(cli.path, args, { cwd, env, windowsHide: true })
+    } catch (err) {
+      return { ok: false, error: `Could not start Wispx: ${(err as Error).message}` }
+    }
+    activeRun = child
+    const maxLine = 4000
+    const wire = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
+      let buf = ''
+      stream.setEncoding('utf8')
+      stream.on('data', (chunk: string) => {
+        buf += chunk
+        let idx: number
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).replace(/\r$/, '').slice(0, maxLine)
+          buf = buf.slice(idx + 1)
+          if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line })
+        }
+        if (buf.length > maxLine) buf = buf.slice(-maxLine)
+      })
+      stream.on('end', () => {
+        if (buf.trim() && !sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line: buf.trim().slice(0, maxLine) })
+      })
+    }
+    wire(child.stdout, 'stdout')
+    wire(child.stderr, 'stderr')
+    child.on('error', (err) => {
+      activeRun = null
+      if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: -1, error: err.message })
+    })
+    child.on('close', (code) => {
+      activeRun = null
+      if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: code ?? -1 })
+    })
+    return { ok: true }
+  })
+
+  ipcMain.handle('wispx:cancel-run', () => {
+    if (activeRun) {
+      try {
+        activeRun.kill()
+      } catch {
+        /* already gone */
+      }
+    }
+    return true
   })
 }
 
@@ -141,10 +422,10 @@ if (!gotLock) {
     registerShortcuts()
   })
   app.on('activate', showPopover)
-  // Tray app: keep running when the window is hidden or closed.
   app.on('window-all-closed', () => {})
   app.on('before-quit', () => {
     globalShortcut.unregisterAll()
     tray?.destroy()
+    if (activeRun) activeRun.kill()
   })
 }

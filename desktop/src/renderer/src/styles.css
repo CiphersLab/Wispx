@@ -564,3 +564,362 @@ code {
   font-size: 11px;
   line-height: 1.5;
 }
+
+/* Onboarding & settings forms */
+.welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 2px 4px;
+}
+
+.welcome .orb-wrap {
+  width: 78px;
+  height: 78px;
+  flex: 0 0 78px;
+}
+
+.welcome .orb {
+  width: 66px;
+  height: 66px;
+  border-radius: 18px;
+}
+
+.welcome h1 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  letter-spacing: -0.2px;
+}
+
+.welcome p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.option-card {
+  width: 100%;
+  text-align: left;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 11px 12px;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+button.option-card:hover {
+  background: var(--panel-strong);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.primary-option {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.15), rgba(56, 189, 248, 0.07));
+}
+
+.option-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.option-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.field > span {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.field small {
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.field-input {
+  width: 100%;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(6, 10, 26, 0.55);
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+  font-family: inherit;
+}
+
+.field-input::placeholder {
+  color: var(--dim);
+}
+
+.field-input:focus {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.1);
+}
+
+.btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn.primary {
+  background: linear-gradient(135deg, var(--teal), var(--sky));
+  color: #061226;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--muted);
+}
+
+.btn.danger {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.btn.full {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.provider-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.provider-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(6, 10, 26, 0.35);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.provider-pill.selected {
+  color: #071226;
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--teal), var(--sky));
+}
+
+.provider-note {
+  margin: -4px 2px 0;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.api-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.mini-pill {
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(6, 10, 26, 0.35);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mini-pill.selected {
+  color: var(--text);
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.banner {
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.banner.error {
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fecaca;
+}
+
+.banner.info {
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  background: rgba(56, 189, 248, 0.07);
+  color: var(--muted);
+}
+
+.banner.info.small {
+  font-size: 10.5px;
+}
+
+.runner-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.status-dot.ok {
+  background: var(--teal);
+  box-shadow: 0 0 8px rgba(45, 212, 191, 0.7);
+}
+
+.status-dot.busy {
+  background: var(--sky);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.status-dot.error {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.7);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.mode.disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stage.is-working .orb-halo {
+  opacity: 0.75;
+  animation-duration: 2.6s;
+}
+
+.confirm-card {
+  border-color: rgba(251, 191, 36, 0.32);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.11), rgba(251, 191, 36, 0.04));
+}
+
+.card-kicker.amber {
+  color: var(--amber);
+}
+
+.confirm-text {
+  margin: 4px 0 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  user-select: text;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.task-error {
+  margin-bottom: 6px;
+  color: #fca5a5;
+  font-size: 11px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.task-log {
+  max-height: 132px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: rgba(6, 10, 26, 0.55);
+  padding: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #b6c6ea;
+  user-select: text;
+}
+
+.task-log::-webkit-scrollbar {
+  width: 5px;
+}
+
+.task-log::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 99px;
+}
+
+.log-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line.bad {
+  color: #fca5a5;
+}
+
+.log-line.dim {
+  color: var(--dim);
+}

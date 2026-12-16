@@ -1,48 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import icon from './assets/wispx-icon.png'
 import logoDark from './assets/wispx-logo-dark.png'
 
-type Mode = 'dry-run' | 'background' | 'drive' | 'guide'
-type View = 'main' | 'settings'
+type Mode = 'dry-run' | 'drive' | 'background' | 'guide'
+type View = 'main' | 'settings' | 'onboarding'
+type ProviderType = 'demo' | 'opencode' | 'codex' | 'api' | 'local'
+type ApiProvider = 'openrouter' | 'openai' | 'anthropic' | 'gemini'
 
 interface AppInfo {
   version: string
   platform: string
   electron: string
+  cli: { available: boolean; path: string }
+  prefs: {
+    providerType: ProviderType
+    model: string
+    apiProvider: ApiProvider
+    apiModel: string
+    decider: string
+    configured: boolean
+    keyStored: boolean
+    providerSpec: string
+    providerLabel: string
+  }
 }
 
-const MODES: { id: Mode; label: string; blurb: string }[] = [
-  { id: 'dry-run', label: 'Dry run', blurb: 'Plans and shows where it would act. Clicks nothing.' },
-  { id: 'background', label: 'Background', blurb: 'Acts in the target app. Your pointer stays put.' },
-  { id: 'drive', label: 'Drive', blurb: 'Uses your real mouse and keyboard. Move to take over.' },
-  { id: 'guide', label: 'Guide', blurb: 'Explains, points and draws. Never clicks or types.' }
+const MODES: { id: Mode; label: string; blurb: string; available: boolean }[] = [
+  { id: 'dry-run', label: 'Dry run', blurb: 'Plans every step and shows where it would act. Clicks nothing.', available: true },
+  { id: 'background', label: 'Background', blurb: 'Acts inside the target app. Coming with the native client.', available: false },
+  { id: 'drive', label: 'Drive', blurb: 'Uses your real mouse and keyboard. Press Esc twice to stop.', available: true },
+  { id: 'guide', label: 'Guide', blurb: 'Explains, points and draws without acting. Coming soon.', available: false }
 ]
 
-const PROVIDERS: { name: string; route: string; note: string; state: 'ready' | 'planned' }[] = [
-  {
-    name: 'OpenCode CLI',
-    route: 'opencode:<provider/model>',
-    note: 'Uses your OpenCode login. Tools are locked down; only command lines come back.',
-    state: 'ready'
-  },
-  {
-    name: 'Codex CLI',
-    route: 'codex:<model>',
-    note: 'Uses your ChatGPT plan through the Codex CLI already signed in.',
-    state: 'ready'
-  },
-  {
-    name: 'Claude Code CLI',
-    route: 'claude:<model>',
-    note: 'Claude subscription via Claude Code. Adapter is next on the list.',
-    state: 'planned'
-  },
-  {
-    name: 'API keys & local models',
-    route: 'openai: · anthropic: · gemini: · ollama:',
-    note: 'Keys come from the environment or the brain config, never from this window.',
-    state: 'ready'
-  }
+const API_PROVIDERS: { id: ApiProvider; label: string; model: string; placeholder: string }[] = [
+  { id: 'openrouter', label: 'OpenRouter', model: 'anthropic/claude-haiku-5.5', placeholder: 'anthropic/claude-haiku-5.5' },
+  { id: 'openai', label: 'OpenAI', model: 'gpt-6-luna', placeholder: 'gpt-6-luna' },
+  { id: 'anthropic', label: 'Anthropic', model: 'claude-haiku-5-5', placeholder: 'claude-haiku-5-5' },
+  { id: 'gemini', label: 'Gemini', model: 'gemini-3.1-flash-lite', placeholder: 'gemini-3.1-flash-lite' }
 ]
 
 function GearIcon() {
@@ -78,57 +72,206 @@ function ShieldIcon() {
   )
 }
 
+const PROVIDER_OPTIONS: { id: ProviderType; title: string; note: string }[] = [
+  { id: 'demo', title: 'Demo (free)', note: 'Scripted offline model. No account, no key, no network.' },
+  { id: 'opencode', title: 'OpenCode', note: 'Uses the OpenCode login already on this computer.' },
+  { id: 'codex', title: 'Codex (ChatGPT plan)', note: 'Uses your signed-in Codex CLI. macOS/Linux only for now.' },
+  { id: 'api', title: 'API key', note: 'OpenRouter, OpenAI, Anthropic or Gemini. Stored encrypted in the OS.' },
+  { id: 'local', title: 'Local model', note: 'Ollama, LM Studio or vLLM. Everything stays on your machine.' }
+]
+
+function logInteresting(line: string): boolean {
+  if (/^\s/.test(line) && !/^\s*(result|error|Error|Traceback)/.test(line)) return false
+  if (/\[\s*\d+\.\d+\]/.test(line)) {
+    return /(task:|cmd |result:|provider=|capture:|error|Error|Traceback|cannot|needs|FAIL|stopped)/.test(line)
+  }
+  return /(error|Error|Traceback|not found|cannot|needs|FAIL|Install|install|provider|OpenCode|codex|missing)/.test(line)
+}
+
 export default function App() {
-  const [view, setView] = useState<View>('main')
-  const [mode, setMode] = useState<Mode>('background')
+  const [view, setView] = useState<View>('onboarding')
+  const [state, setState] = useState<AppInfo | null>(null)
+  const [mode, setMode] = useState<Mode>('dry-run')
   const [text, setText] = useState('')
   const [listening, setListening] = useState(false)
-  const [draft, setDraft] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [running, setRunning] = useState(false)
+  const [lines, setLines] = useState<string[]>([])
+  const [exit, setExit] = useState<{ code: number; error?: string } | null>(null)
+  const [pendingLive, setPendingLive] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
+
+  // onboarding + settings form state
+  const [providerType, setProviderType] = useState<ProviderType>('demo')
+  const [model, setModel] = useState('')
+  const [apiProvider, setApiProvider] = useState<ApiProvider>('openrouter')
+  const [apiModel, setApiModel] = useState('anthropic/claude-haiku-5.5')
+  const [apiKey, setApiKey] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [savedFlash, setSavedFlash] = useState(false)
+
+  const applyState = useCallback((next: AppInfo) => {
+    setState(next)
+    const p = next.prefs
+    setProviderType(p.providerType)
+    setModel(p.model)
+    setApiProvider(p.apiProvider)
+    setApiModel(p.apiModel || API_PROVIDERS.find((a) => a.id === p.apiProvider)?.model || '')
+    setView(p.configured ? 'main' : 'onboarding')
+  }, [])
 
   useEffect(() => {
-    window.wispx?.info().then(setInfo).catch(() => undefined)
-  }, [])
+    window.wispx?.getState().then(applyState).catch(() => undefined)
+    const off = window.wispx?.onRunEvent((event) => {
+      if (event.type === 'line' && typeof event.line === 'string') {
+        setLines((prev) => [...prev.slice(-199), event.line as string])
+      } else if (event.type === 'exit') {
+        setRunning(false)
+        setExit({ code: event.code ?? -1, error: event.error })
+      }
+    })
+    return () => {
+      off?.()
+    }
+  }, [applyState])
 
   useEffect(() => {
     if (view === 'main') inputRef.current?.focus()
   }, [view])
 
   useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
+  }, [lines])
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setListening(false)
-        setView('main')
+        setPendingLive(null)
+        if (view === 'settings' && state?.prefs.configured) setView('main')
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [view, state])
 
-  const submit = useCallback(
-    (event?: React.FormEvent) => {
-      event?.preventDefault()
-      const request = text.trim()
-      if (!request) return
-      setDraft(request)
-      setText('')
-    },
-    [text]
-  )
-
-  const copyServe = useCallback(async () => {
+  const startRun = useCallback(async (request: string, runMode: Mode, confirmLive: boolean) => {
+    setNotice(null)
+    setLines([])
+    setExit(null)
+    setRunning(true)
     try {
-      await navigator.clipboard.writeText('wispx serve')
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1600)
-    } catch {
-      /* clipboard may be unavailable in some environments */
+      const res = await window.wispx?.runTask({ text: request, mode: runMode, confirmLive })
+      if (!res || !res.ok) {
+        setRunning(false)
+        setExit({ code: -1, error: res?.error || 'Could not start the task' })
+      }
+    } catch (err) {
+      setRunning(false)
+      setExit({ code: -1, error: (err as Error).message })
     }
   }, [])
 
-  const activeMode = MODES.find((m) => m.id === mode) ?? MODES[1]
+  const handleSubmit = useCallback(
+    (event?: React.FormEvent) => {
+      event?.preventDefault()
+      const request = text.trim()
+      if (!request || running) return
+      if (mode === 'drive') {
+        setPendingLive(request)
+        return
+      }
+      if (!MODES.find((m) => m.id === mode)?.available) return
+      setText('')
+      void startRun(request, mode, false)
+    },
+    [mode, running, startRun, text]
+  )
+
+  const confirmLiveRun = useCallback(() => {
+    if (!pendingLive) return
+    const request = pendingLive
+    setPendingLive(null)
+    setText('')
+    void startRun(request, 'drive', true)
+  }, [pendingLive, startRun])
+
+  const cancelRun = useCallback(async () => {
+    await window.wispx?.cancelRun()
+  }, [])
+
+  const saveSettings = useCallback(async () => {
+    setFormError(null)
+    setSaving(true)
+    try {
+      const next = await window.wispx?.savePrefs({ providerType, model, apiProvider, apiModel, apiKey: apiKey.trim() ? apiKey : undefined })
+      if (!next) throw new Error('Could not save settings')
+      setApiKey('')
+      setState(next)
+      setView('main')
+      setSavedFlash(true)
+      setTimeout(() => setSavedFlash(false), 1800)
+    } catch (err) {
+      setFormError((err as Error).message.replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, ''))
+    } finally {
+      setSaving(false)
+    }
+  }, [apiKey, apiModel, apiProvider, model, providerType])
+
+  const quickDemo = useCallback(async () => {
+    setFormError(null)
+    try {
+      const next = await window.wispx?.savePrefs({ providerType: 'demo' })
+      if (next) {
+        setState(next)
+        setView('main')
+        setNotice('Demo is ready. Try: "open the Downloads folder" in Dry run.')
+      }
+    } catch (err) {
+      setFormError((err as Error).message)
+    }
+  }, [])
+
+  const quickOpencode = useCallback(async () => {
+    setFormError(null)
+    try {
+      const next = await window.wispx?.savePrefs({ providerType: 'opencode', model })
+      if (next) {
+        setState(next)
+        setView('main')
+        setNotice('OpenCode is connected. Try a dry run first.')
+      }
+    } catch (err) {
+      setFormError((err as Error).message)
+    }
+  }, [model])
+
+  const chooseApiProvider = (id: ApiProvider) => {
+    setApiProvider(id)
+    const def = API_PROVIDERS.find((a) => a.id === id)
+    if (def) setApiModel(def.model)
+  }
+
+  const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]
+  const prefs = state?.prefs
+  const cliReady = state?.cli.available ?? false
+
+  const interesting = useMemo(() => lines.filter(logInteresting).slice(-80), [lines])
+  const fallback = useMemo(() => lines.slice(-6), [lines])
+  const shownLines = interesting.length ? interesting : fallback
+
+  const headerAction =
+    view === 'settings' && prefs?.configured ? (
+      <button className="icon-button" title="Back" onClick={() => setView('main')} aria-label="Back">
+        <BackIcon />
+      </button>
+    ) : view === 'main' ? (
+      <button className="icon-button" title="Settings" onClick={() => setView('settings')} aria-label="Settings">
+        <GearIcon />
+      </button>
+    ) : null
 
   return (
     <div className="frame">
@@ -136,49 +279,213 @@ export default function App() {
         <div className="brand">
           <img src={logoDark} alt="Wispx" className="brand-logo" draggable={false} />
         </div>
-        <div className="title-actions">
-          {view === 'main' ? (
-            <button className="icon-button" title="Providers & settings" onClick={() => setView('settings')} aria-label="Settings">
-              <GearIcon />
-            </button>
-          ) : (
-            <button className="icon-button" title="Back" onClick={() => setView('main')} aria-label="Back">
-              <BackIcon />
-            </button>
-          )}
-        </div>
+        <div className="title-actions">{headerAction}</div>
       </header>
 
-      {view === 'settings' ? (
+      {view === 'onboarding' ? (
+        <main className="content onboarding">
+          <div className="welcome">
+            <div className="orb-wrap small">
+              <span className="orb-halo" />
+              <img src={icon} alt="" className="orb" draggable={false} />
+            </div>
+            <div>
+              <h1>Welcome to Wispx</h1>
+              <p>Your voice-and-screen companion. Start free — no account needed.</p>
+            </div>
+          </div>
+
+          {!cliReady && (
+            <div className="banner error">
+              Wispx brain not found in this build. {state ? 'Run from the repo with .venv installed, or install a packaged build.' : ''}
+            </div>
+          )}
+
+          <button className="option-card primary-option" onClick={quickDemo}>
+            <div className="option-head">
+              <strong>Try the free demo</strong>
+              <span className="tag ready">no key</span>
+            </div>
+            <p>Scripted offline model. Plans a sample task on your screen and clicks nothing.</p>
+          </button>
+
+          <div className="option-card">
+            <div className="option-head">
+              <strong>Use my OpenCode login</strong>
+              <span className="tag ready">no API key</span>
+            </div>
+            <p>Uses the OpenCode CLI already signed in on this computer.</p>
+            <input
+              className="field-input"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="Model (optional), e.g. opencode-go/deepseek-v4.1-flash-fast"
+              spellCheck={false}
+            />
+            <button className="btn full" onClick={quickOpencode}>
+              Connect OpenCode
+            </button>
+          </div>
+
+          <button
+            className="option-card"
+            onClick={() => {
+              setView('settings')
+              setFormError(null)
+            }}
+          >
+            <div className="option-head">
+              <strong>Use an API key or local model</strong>
+              <span className="tag planned">settings</span>
+            </div>
+            <p>OpenRouter, OpenAI, Anthropic, Gemini — or Ollama / LM Studio / vLLM on this machine.</p>
+          </button>
+
+          {formError && <div className="banner error">{formError}</div>}
+          <p className="fineprint">You can change this later in Settings. Wispx always starts with Dry run, which never clicks or types.</p>
+        </main>
+      ) : view === 'settings' ? (
         <main className="content settings">
-          <h1>Models &amp; providers</h1>
-          <p className="lede">Pick the plan or key you already have. Everything goes through the same safety gate.</p>
-          <div className="provider-list">
-            {PROVIDERS.map((p) => (
-              <article key={p.name} className="provider-card">
-                <div className="provider-head">
-                  <strong>{p.name}</strong>
-                  <span className={`tag ${p.state}`}>{p.state === 'ready' ? 'ready' : 'planned'}</span>
-                </div>
-                <code>{p.route}</code>
-                <p>{p.note}</p>
-              </article>
+          <h1>{prefs?.configured ? 'Settings' : 'Set up a provider'}</h1>
+          <p className="lede">Choose how Wispx thinks. You can switch any time.</p>
+
+          <div className="provider-pills">
+            {PROVIDER_OPTIONS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`provider-pill ${providerType === p.id ? 'selected' : ''}`}
+                onClick={() => setProviderType(p.id)}
+                title={p.note}
+              >
+                {p.title}
+              </button>
             ))}
           </div>
-          <p className="fineprint">
-            Configure the brain with <code>wispx.toml</code> or environment variables. Keys are never stored in this window.
-          </p>
+          <p className="provider-note">{PROVIDER_OPTIONS.find((p) => p.id === providerType)?.note}</p>
+
+          {providerType === 'opencode' && (
+            <label className="field">
+              <span>OpenCode model</span>
+              <input
+                className="field-input"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="opencode-go/deepseek-v4.1-flash-fast (blank = OpenCode default)"
+                spellCheck={false}
+              />
+              <small>Needs `opencode auth login` done once in a terminal.</small>
+            </label>
+          )}
+
+          {providerType === 'codex' && (
+            <label className="field">
+              <span>Codex model (optional)</span>
+              <input
+                className="field-input"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="Blank uses Codex's default model"
+                spellCheck={false}
+              />
+              <small>Uses your ChatGPT plan through the Codex CLI. On Windows this provider is unavailable for now.</small>
+            </label>
+          )}
+
+          {providerType === 'api' && (
+            <>
+              <label className="field">
+                <span>Provider</span>
+                <div className="api-grid">
+                  {API_PROVIDERS.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={`mini-pill ${apiProvider === a.id ? 'selected' : ''}`}
+                      onClick={() => chooseApiProvider(a.id)}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              </label>
+              <label className="field">
+                <span>Model</span>
+                <input
+                  className="field-input"
+                  value={apiModel}
+                  onChange={(e) => setApiModel(e.target.value)}
+                  placeholder={API_PROVIDERS.find((a) => a.id === apiProvider)?.placeholder}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="field">
+                <span>API key</span>
+                <input
+                  className="field-input"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={prefs?.keyStored ? 'Saved securely — leave blank to keep' : 'Paste your API key'}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <small>Encrypted with your operating system's credential storage; never shown again or written to logs.</small>
+              </label>
+            </>
+          )}
+
+          {providerType === 'local' && (
+            <label className="field">
+              <span>Local model</span>
+              <input
+                className="field-input"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="ollama:qwen3-vl:8b"
+                spellCheck={false}
+              />
+              <small>Start Ollama, LM Studio or vLLM first. Examples: `ollama:qwen3-vl:8b`, `lmstudio:&lt;model&gt;`, `vllm:&lt;model&gt;`.</small>
+            </label>
+          )}
+
+          {providerType === 'demo' && (
+            <div className="banner info">Demo uses a scripted offline model. It is perfect for trying Dry run without any key or network.</div>
+          )}
+
+          <div className="banner info small">
+            Claude models work with the Anthropic API key above. The Claude Code CLI subscription provider is planned; Anthropic's terms restrict routing plans through other apps.
+          </div>
+
+          <div className="runner-status">
+            <span className={`status-dot ${cliReady ? 'ok' : ''}`} />
+            {cliReady ? 'Wispx runner found' : 'Wispx runner missing'}
+            {state?.cli.path ? <code title={state.cli.path}>{state.cli.path.split(/[\\/]/).slice(-2).join('/')}</code> : null}
+          </div>
+
+          {formError && <div className="banner error">{formError}</div>}
+
+          <div className="settings-actions">
+            {prefs?.configured && (
+              <button type="button" className="btn ghost" onClick={() => setView('main')} disabled={saving}>
+                Cancel
+              </button>
+            )}
+            <button type="button" className="btn primary" onClick={saveSettings} disabled={saving}>
+              {saving ? 'Saving…' : savedFlash ? 'Saved' : 'Save & continue'}
+            </button>
+          </div>
         </main>
       ) : (
         <main className="content">
-          <section className={`stage ${listening ? 'is-listening' : ''}`}>
+          <section className={`stage ${listening ? 'is-listening' : running ? 'is-working' : ''}`}>
             <div className="orb-wrap">
               <span className="orb-halo" />
               <img src={icon} alt="" className="orb" draggable={false} />
             </div>
             <div className="stage-copy">
               <div className="state-line">
-                {listening ? 'Listening…' : draft ? 'Draft saved' : 'Ready when you are'}
+                {listening ? 'Listening…' : running ? 'Working on it…' : exit && exit.code !== 0 ? 'Something needs attention' : 'Ready when you are'}
                 {listening && (
                   <span className="wave" aria-hidden="true">
                     <i />
@@ -189,12 +496,18 @@ export default function App() {
                 )}
               </div>
               <div className="sub-line">
-                {listening ? 'Release to send' : draft ? `Mode: ${activeMode.label}` : 'Hold to talk, or type below'}
+                {listening
+                  ? 'Release to send'
+                  : running
+                    ? 'Wispx is planning steps'
+                    : 'Hold to talk, or type below'}
               </div>
             </div>
           </section>
 
-          <form className="ask" onSubmit={submit}>
+          {notice && !running && !exit && <div className="banner info small">{notice}</div>}
+
+          <form className="ask" onSubmit={handleSubmit}>
             <input
               ref={inputRef}
               value={text}
@@ -202,12 +515,14 @@ export default function App() {
               placeholder="Ask Wispx to do something…"
               aria-label="Ask Wispx"
               spellCheck={false}
+              disabled={running}
             />
             <button
               type="button"
               className={`talk ${listening ? 'active' : ''}`}
-              title="Hold to talk"
+              title="Hold to talk (voice capture comes with the native client)"
               aria-label="Hold to talk"
+              disabled={running}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId)
                 setListening(true)
@@ -217,18 +532,16 @@ export default function App() {
             >
               <span className="mic-dot" />
             </button>
-            <button type="submit" className="send" aria-label="Send" disabled={!text.trim()}>
+            <button type="submit" className="send" aria-label="Send" disabled={!text.trim() || running}>
               <SendIcon />
             </button>
           </form>
           <div className="hint">
             <span>
-              <kbd>Ctrl</kbd>
-              <kbd>Shift</kbd>
-              <kbd>Space</kbd> to talk anywhere
+              <kbd>Esc</kbd> <kbd>Esc</kbd> stops a live run
             </span>
             <span>
-              <kbd>Esc</kbd> <kbd>Esc</kbd> stops
+              Dry run is always safe
             </span>
           </div>
 
@@ -237,9 +550,10 @@ export default function App() {
               <button
                 key={m.id}
                 type="button"
-                className={`mode ${mode === m.id ? 'selected' : ''}`}
-                onClick={() => setMode(m.id)}
-                title={m.blurb}
+                className={`mode ${mode === m.id ? 'selected' : ''} ${!m.available ? 'disabled' : ''}`}
+                onClick={() => m.available && setMode(m.id)}
+                disabled={!m.available || running}
+                title={m.available ? m.blurb : 'Coming with the native desktop client'}
               >
                 {m.label}
               </button>
@@ -247,24 +561,70 @@ export default function App() {
           </section>
           <p className="mode-blurb">{activeMode.blurb}</p>
 
-          {draft ? (
-            <section className="card draft-card">
-              <div className="card-kicker">Dry run draft</div>
-              <div className="draft-text">{draft}</div>
-              <div className="card-note">Connect the brain to plan and run this request.</div>
+          {pendingLive && (
+            <section className="card confirm-card">
+              <div className="card-kicker amber">Run live on your computer?</div>
+              <p className="confirm-text">
+                “{pendingLive}” — Wispx will control your mouse and keyboard. Press <kbd>Esc</kbd> <kbd>Esc</kbd> to stop.
+                Sending, deleting, paying and passwords still ask first.
+              </p>
+              <div className="confirm-actions">
+                <button type="button" className="btn ghost" onClick={() => setPendingLive(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="btn danger" onClick={confirmLiveRun}>
+                  Run live
+                </button>
+              </div>
             </section>
-          ) : null}
+          )}
+
+          {(running || exit || interesting.length > 0) && (
+            <section className="card task-card">
+              <div className="task-head">
+                <span className={`status-dot ${running ? 'busy' : exit ? (exit.code === 0 ? 'ok' : 'error') : 'ok'}`} />
+                <strong>{running ? 'Working…' : exit ? (exit.error || exit.code !== 0 ? 'Stopped' : 'Done') : 'Plan'}</strong>
+                {running ? (
+                  <button type="button" className="copy" onClick={cancelRun}>
+                    Stop
+                  </button>
+                ) : null}
+              </div>
+              {exit?.error && <div className="task-error">{exit.error}</div>}
+              {exit && !exit.error && exit.code !== 0 && (
+                <div className="task-error">The run ended with code {exit.code}. {lines.length ? 'See details below.' : ''}</div>
+              )}
+              <div className="task-log" ref={logRef}>
+                {shownLines.length === 0 ? (
+                  <div className="log-line dim">{running ? 'Starting Wispx…' : 'No output was captured.'}</div>
+                ) : (
+                  shownLines.map((line, i) => (
+                    <div key={i} className={`log-line ${/error|Error|Traceback|FAIL|not found/.test(line) ? 'bad' : ''}`}>
+                      {line}
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          )}
 
           <section className="card brain-card">
             <div className="brain-row">
-              <span className="status-dot" />
-              <strong>Brain not connected</strong>
-              <button type="button" className="copy" onClick={copyServe}>
-                {copied ? 'Copied' : 'Copy command'}
+              <span className="status-dot ok" />
+              <strong>{prefs?.providerLabel || 'Provider'}</strong>
+              <button type="button" className="copy" onClick={() => setView('settings')}>
+                Change
               </button>
             </div>
             <div className="card-note">
-              Start it with <code>wispx serve</code> — the Rust client and this window will attach automatically.
+              {prefs?.providerSpec ? (
+                <>
+                  <code>{prefs.providerSpec}</code>
+                  {!cliReady ? ' — brain runner missing' : ''}
+                </>
+              ) : (
+                'No provider selected yet.'
+              )}
             </div>
           </section>
 

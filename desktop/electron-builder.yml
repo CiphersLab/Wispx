@@ -10,6 +10,8 @@ files:
 extraResources:
   - from: resources
     to: resources
+  - from: brain
+    to: brain
 asar: true
 win:
   target:

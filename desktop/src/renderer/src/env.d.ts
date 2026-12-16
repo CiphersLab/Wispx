@@ -1,7 +1,51 @@
 /// <reference types="vite/client" />
 
+type ProviderType = 'demo' | 'opencode' | 'codex' | 'api' | 'local'
+type ApiProvider = 'openrouter' | 'openai' | 'anthropic' | 'gemini'
+
+interface WispxAppInfo {
+  version: string
+  platform: string
+  electron: string
+  cli: { available: boolean; path: string }
+  prefs: {
+    providerType: ProviderType
+    model: string
+    apiProvider: ApiProvider
+    apiModel: string
+    decider: string
+    configured: boolean
+    keyStored: boolean
+    providerSpec: string
+    providerLabel: string
+  }
+}
+
+interface WispxRunEvent {
+  type: 'line' | 'exit'
+  stream?: 'stdout' | 'stderr'
+  line?: string
+  code?: number
+  error?: string
+}
+
 interface WispxBridge {
-  info(): Promise<{ version: string; platform: string; electron: string }>
+  info(): Promise<WispxAppInfo>
+  getState(): Promise<WispxAppInfo>
+  savePrefs(payload: {
+    providerType: ProviderType
+    model?: string
+    apiProvider?: ApiProvider
+    apiModel?: string
+    apiKey?: string
+  }): Promise<WispxAppInfo>
+  runTask(payload: {
+    text: string
+    mode: 'dry-run' | 'drive' | 'background' | 'guide'
+    confirmLive?: boolean
+  }): Promise<{ ok: boolean; error?: string }>
+  cancelRun(): Promise<boolean>
+  onRunEvent(callback: (event: WispxRunEvent) => void): () => void
   hide(): void
   openExternal(url: string): Promise<boolean>
 }
