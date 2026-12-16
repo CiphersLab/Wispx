@@ -96,6 +96,10 @@ already pay for: **OpenCode** and **Codex** today (Claude Code planned).
 
 ## Quick start
 
+Step-by-step setup for each provider — **OpenCode**, **Codex**, **Claude**, OpenAI,
+OpenRouter, Gemini and local models — is in
+[Run with your provider](#run-with-your-provider--step-by-step) below.
+
 Requirements: Python 3.11+; Node 20+ for the Electron desktop app; Rust only for the
 native Windows/Linux clients.
 
@@ -141,6 +145,176 @@ wispx run --voice --provider gemini:gemini-3.1-flash-lite
 wispx run --voice-file hello.wav --provider gemini:gemini-3.1-flash-lite
 wispx replay runs/                  # timing table of the last run
 ```
+
+## Run with your provider — step by step
+
+Every recipe has the same shape: sign in or set the key, ask `wispx doctor` what it sees
+(it never prints key values), try a **dry run** first, then add `--live` when the plan
+looks right. Adding `--decider local` keeps the safety judgments offline while you test a
+new provider.
+
+### OpenCode (uses your existing OpenCode login — no API key)
+
+1. Install OpenCode and sign in:
+
+   ```bash
+   opencode auth login          # choose your provider or OpenCode Console
+   opencode auth list           # shows stored credentials; Wispx never reads them itself
+   opencode models              # list the models you can use
+   ```
+
+2. Check that Wispx can see and run it:
+
+   ```bash
+   wispx doctor
+   # OpenCode CLI: OpenCode CLI at ...\opencode.cmd, signed in; use it with --provider opencode:<provider/model>
+   ```
+
+3. Dry run with a model from `opencode models` (on Windows, `opencode models | findstr opencode`):
+
+   ```bash
+   wispx run --dry-run --decider local \
+     --provider opencode:opencode-go/deepseek-v4.1-flash-fast \
+     --text "open the Downloads folder"
+   ```
+
+4. Go live when the dry run looks right:
+
+   ```bash
+   wispx run --live --decider local \
+     --provider opencode:opencode-go/deepseek-v4.1-flash-fast \
+     --text "open the Downloads folder"
+   ```
+
+Notes: `--provider opencode:` with no model uses OpenCode's own default model. Wispx runs
+the CLI for each planning turn with all OpenCode tools denied, MCP servers/plugins off,
+no API keys in the child environment, and screenshots attached via `--file`; any tool
+event fails the step. If Wispx cannot find the binary, set
+`opencode_bin = "C:\\path\\to\\opencode.cmd"` in `~/.config/wispx/config.toml` or export
+`WISPX_OPENCODE_BIN`. Works on Windows, Linux and macOS.
+
+### Codex CLI (ChatGPT plan — no API key)
+
+1. Install the Codex CLI, sign in, and confirm the status command:
+
+   ```bash
+   codex login                  # Sign in with ChatGPT
+   codex login status           # reports ChatGPT / API key / not logged in
+   ```
+
+2. Check Wispx:
+
+   ```bash
+   wispx doctor
+   # ChatGPT plan: Codex CLI at /usr/local/bin/codex, signed in with ChatGPT; use it with --provider chatgpt:
+   ```
+
+3. Dry run, then live:
+
+   ```bash
+   wispx run --dry-run --decider local --provider codex: --text "open the Downloads folder"
+   wispx run --live    --decider local --provider codex: --text "open the Downloads folder"
+   ```
+
+`--provider codex:<model>` or `--provider chatgpt:<model>` picks a specific Codex model;
+without one it uses Codex's default. Like the OpenCode provider, Codex runs locked down
+(read-only, no shell/apps/MCP, one command-output tool) and every line still passes the
+safety gate.
+
+> The Codex provider checks file ownership with POSIX APIs and currently refuses to run
+> on Windows; use OpenCode, a local model, or an API key there.
+
+### Claude (Anthropic)
+
+Anthropic models work today with an **Anthropic API key**:
+
+1. Create a key in the Anthropic Console and export it:
+
+   ```bash
+   export ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
+   ```
+
+2. Confirm Wispx sees the key (name only, never the value):
+
+   ```bash
+   wispx doctor
+   ```
+
+3. Dry run, then live (`claude:<model>` is an alias for `anthropic:<model>`):
+
+   ```bash
+   wispx run --dry-run --decider local \
+     --provider anthropic:claude-haiku-5-5 --text "open the Downloads folder"
+   ```
+
+Using another variable name: `--key-env anthropic=MY_CLAUDE_KEY`.
+
+**Claude Code CLI subscription:** a `claude-code:` provider is **planned but not built
+yet**. It needs verification against an installed `claude` CLI, and Anthropic's terms
+restrict routing Claude plans through other apps; Anthropic's own API (`anthropic:`) is
+the supported path for now. See [Claude Code](#claude-code).
+
+### OpenAI (API key)
+
+```bash
+export OPENAI_API_KEY=sk-...      # PowerShell: $env:OPENAI_API_KEY="sk-..."
+wispx doctor                      # lists the OpenAI key as available (name only, never the value)
+wispx run --dry-run --provider openai:gpt-6-luna --decider local --text "open the Downloads folder"
+```
+
+`openai:gpt-6-luna` also works as the fast decision model (`--decider openai:gpt-6-luna`)
+when `OPENAI_API_KEY` is set; without it Wispx falls back to the offline `local` decider.
+
+### OpenRouter (one key, many models)
+
+```bash
+export OPENROUTER_API_KEY=sk-or-...
+wispx models --provider openrouter --vision    # list vision-capable models
+wispx run --dry-run --decider local \
+  --provider openrouter:anthropic/claude-haiku-5.5 --text "open the Downloads folder"
+```
+
+### Google Gemini
+
+```bash
+export GEMINI_API_KEY=...         # GOOGLE_API_KEY works too
+wispx run --dry-run --provider gemini:gemini-3.1-flash-lite --decider local --text "open the Downloads folder"
+```
+
+### DeepSeek and other hosted APIs
+
+```bash
+export DEEPSEEK_API_KEY=...
+wispx run --dry-run --provider deepseek:deepseek-flash --decider local --text "open the Downloads folder"
+```
+
+`deepseek:asr` is also available for speech-to-text (`--stt deepseek:asr`). Vercel AI
+Gateway uses `AI_GATEWAY_API_KEY` with `vercel:<model>`.
+
+### Local models (no key, nothing leaves your machine)
+
+- **Ollama**
+
+  ```bash
+  ollama serve
+  ollama pull qwen3-vl:8b
+  wispx doctor                                       # shows Ollama running
+  wispx run --dry-run --provider ollama:qwen3-vl:8b --decider local --text "open the Downloads folder"
+  ```
+
+- **LM Studio** — start its local server (default `http://localhost:1234/v1`) and use
+  `--provider lmstudio:<model>`.
+
+- **vLLM** or any OpenAI-compatible server — start it on `http://localhost:8000/v1` and
+  use `--provider vllm:<model>` (or `--provider openai-compatible:<model>`). Different
+  port or host: set `WISPX_VLLM_BASE_URL=http://127.0.0.1:PORT/v1`, likewise
+  `WISPX_OLLAMA_BASE_URL`, `WISPX_LMSTUDIO_BASE_URL` or
+  `WISPX_OPENAI_COMPATIBLE_BASE_URL`.
+
+- **Use a local model as the decision model too:** `--decider structured:vllm:<model>`.
+
+For any provider, a useful check is sending one tiny request:
+`wispx doctor --ping --ping-spec <provider:model>` (this may incur provider charges).
 
 ## Desktop app (Electron + React + TypeScript)
 
