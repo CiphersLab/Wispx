@@ -67,7 +67,7 @@ npx electron-builder --publish never
 Artifacts go to `desktop/release/`:
 
 - Windows: `Wispx.Setup.<version>.exe` (NSIS; GitHub replaces spaces in the uploaded asset name with dots)
-- macOS: `Wispx-<version>-<arch>.dmg`
+- macOS: `Wispx-<version>.dmg` (Intel x64 build, runs on Apple silicon with Rosetta)
 - Linux: `Wispx-<version>.AppImage` and `wispx-desktop_<version>_amd64.deb`
 
 On a Windows machine without administrator/symlink rights, electron-builder's

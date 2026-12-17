@@ -58,7 +58,7 @@ brain bundled inside the app) and attached to
 | OS | Installer | How to install |
 | --- | --- | --- |
 | **Windows 10/11** | `Wispx.Setup.<version>.exe` (NSIS) | Double-click, follow the wizard. Until releases are code-signed, choose **More info → Run anyway** if SmartScreen appears. Wispx starts in the system tray near the clock. |
-| **macOS 14+** | `Wispx-<version>-<arch>.dmg` | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
+| **macOS 14+** | `Wispx-<version>.dmg` (Intel x64 build; runs on Apple silicon with Rosetta) | Open the DMG, drag **Wispx** to **Applications**, then open it. For an unsigned build, open **System Settings → Privacy & Security → Open Anyway** once. |
 | **Linux x64** | `Wispx-<version>.AppImage` or `wispx-desktop_<version>_amd64.deb` | AppImage: right-click → Properties → allow executing, then double-click. `.deb`: install with your software app or `sudo apt install ./wispx-desktop_*.deb`. |
 
 > Early builds are unsigned by default, so the OS may show the warning above once.
