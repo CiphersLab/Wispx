@@ -26,6 +26,18 @@ OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local models, and CLI plans: **
   <img src="assets/wispx-app-electron.png" alt="Wispx Electron desktop app running a Dry run task and showing planned commands" width="320">
 </p>
 
+<p align="center">
+  <a href="https://github.com/CiphersLab/Wispx/releases/download/desktop-v0.1.1/Wispx-how-it-works.mp4">
+    <img src="videos/posters/wispx-how-it-works-poster.png" alt="Watch: How Wispx works — 79 second overview with voiceover" width="420">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/CiphersLab/Wispx/releases/download/desktop-v0.1.1/Wispx-setup-opencode.mp4">
+    <img src="videos/posters/wispx-setup-opencode-poster.png" alt="Watch: Setup Wispx + OpenCode free models — 107 second step-by-step guide" width="420">
+  </a>
+</p>
+
+<p align="center"><sub><b>Videos:</b> <a href="https://github.com/CiphersLab/Wispx/releases/download/desktop-v0.1.1/Wispx-how-it-works.mp4">How Wispx works</a> (1:19) · <a href="https://github.com/CiphersLab/Wispx/releases/download/desktop-v0.1.1/Wispx-setup-opencode.mp4">Setup guide: Wispx + OpenCode</a> (1:47) · also in <a href="videos/">videos/</a></sub></p>
+
 > Wispx builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and adds
 > much more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app**
 > in `desktop/`, an **OpenCode CLI planner provider** (`opencode:`, verified with OpenCode
