@@ -60,6 +60,8 @@ MACHINE_PATH = re.compile(
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
 EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com)$")
 SKIP_DIRS = ("docs/",)  # the website: generated from a template the export already scanned
+# Generated npm lockfile: its "deprecated" notices quote maintainer emails.
+LEAK_SKIP_FILES = ("desktop/package-lock.json",)
 
 
 def tracked_text_files(skip: tuple[str, ...] = SKIP_DIRS) -> list[Path]:
@@ -77,6 +79,8 @@ def tracked_text_files(skip: tuple[str, ...] = SKIP_DIRS) -> list[Path]:
 def leaks() -> list[str]:
     problems = []
     for p in tracked_text_files():
+        if p.relative_to(ROOT).as_posix() in LEAK_SKIP_FILES:
+            continue
         try:
             text = p.read_bytes().decode("utf-8")
         except UnicodeDecodeError:

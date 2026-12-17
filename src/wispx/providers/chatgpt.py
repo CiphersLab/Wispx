@@ -354,7 +354,11 @@ def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None =
     if _is_windows():
         # cmd.exe must be able to find the node.exe next to an npm .cmd shim.
         for d in _path_dirs(env):
-            if d not in path and os.path.isdir(d) and any(os.path.exists(os.path.join(d, n)) for n in _candidate_names()):
+            if (
+                d not in path
+                and os.path.isdir(d)
+                and any(os.path.exists(os.path.join(d, n)) for n in _candidate_names())
+            ):
                 path.append(d)
     out["PATH"] = os.pathsep.join(path)
     return out
@@ -443,8 +447,7 @@ def launch_argv(codex: str, run: Callable[..., Any] = _run) -> list[str]:
     for name in names:  # every server, also those already off: the override is what we can prove
         if not _BARE_KEY.match(name):
             raise ProviderError(
-                f"cannot turn off the Codex MCP server {name!r} for Wispx; rename or disable "
-                "it in ~/.codex/config.toml"
+                f"cannot turn off the Codex MCP server {name!r} for Wispx; rename or disable it in ~/.codex/config.toml"
             )
         argv += ["-c", f"mcp_servers.{name}.enabled=false"]
     return argv

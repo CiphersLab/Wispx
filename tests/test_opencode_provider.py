@@ -23,7 +23,7 @@ from wispx.providers.base import ProviderError
 from wispx.types import Frame, Message
 
 pytestmark = []
-STUB_SOURCE = r'''
+STUB_SOURCE = r"""
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 args = sys.argv[1:]
@@ -60,7 +60,7 @@ else:
     emit({"type": "text", "part": {"id": pid, "type": "text", "text": first}})
     emit({"type": "text", "part": {"id": pid, "type": "text", "text": second}})
     emit({"type": "step_finish", "part": {"type": "step-finish", "tokens": {"input": 12, "output": 5}}})
-'''
+"""
 
 
 def make_stub(tmp_path: Path) -> Path:
@@ -71,7 +71,7 @@ def make_stub(tmp_path: Path) -> Path:
         exe.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
         return exe
     exe = tmp_path / "opencode"
-    exe.write_text(f'#!{sys.executable}\n' + STUB_SOURCE, encoding="utf-8")
+    exe.write_text(f"#!{sys.executable}\n" + STUB_SOURCE, encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return exe
 
@@ -118,7 +118,9 @@ def test_find_uses_explicit_then_install_folders_and_path(tmp_path, monkeypatch)
     # usual install folder wins over PATH
     assert opencode.find_opencode(None, env={"PATH": str(other)}, home=home) == str(installed)
     # nothing installed: trusted absolute PATH folder is used; relative/empty entries are skipped
-    assert opencode.find_opencode(None, env={"PATH": os.pathsep.join([".", "", str(other)])}, home=tmp_path / "nohome") == str(on_path)
+    assert opencode.find_opencode(
+        None, env={"PATH": os.pathsep.join([".", "", str(other)])}, home=tmp_path / "nohome"
+    ) == str(on_path)
     # explicit config / WISPX_OPENCODE_BIN must be absolute and exist
     explicit = _make_exe(tmp_path / "custom" / name)
     assert opencode.find_opencode(SimpleNamespace(opencode_bin=str(explicit)), env={}, home=home) == str(explicit)
@@ -223,9 +225,15 @@ def test_stream_yields_streamed_lines_and_records_locked_argv_env(tmp_path, monk
     frame = Frame(b"\xff\xd8fake-jpeg-bytes", 100, 50, 0.0)
 
     async def run():
-        return [str(d) for d in [d async for d in provider.stream(
-            [Message("system", "PLAN SYSTEM"), Message("user", "do the thing")], images=[frame]
-        )]]
+        return [
+            str(d)
+            for d in [
+                d
+                async for d in provider.stream(
+                    [Message("system", "PLAN SYSTEM"), Message("user", "do the thing")], images=[frame]
+                )
+            ]
+        ]
 
     import asyncio
 
@@ -329,9 +337,7 @@ def test_cloned_repo_config_cannot_choose_opencode_bin(tmp_path, monkeypatch, ca
     planted.write_text("x", encoding="utf-8")
     monkeypatch.setattr(cfgmod, "CONFIG_PATHS", [tmp_path / "none.toml", cfgmod.CWD_CONFIG])
     monkeypatch.chdir(tmp_path / "repo")
-    (tmp_path / "repo" / "wispx.toml").write_text(
-        f"opencode_bin = {json.dumps(str(planted))}\n", encoding="utf-8"
-    )
+    (tmp_path / "repo" / "wispx.toml").write_text(f"opencode_bin = {json.dumps(str(planted))}\n", encoding="utf-8")
     cfg = cfgmod.load_config()
     assert cfg.opencode_bin == ""
     assert "opencode_bin" in capsys.readouterr().err

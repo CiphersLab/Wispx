@@ -31,7 +31,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,7 +41,6 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Sequence
 
 from ..commands import model_space
-from ..config import Config
 from ..redact import redact_provider_text
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
@@ -100,7 +98,6 @@ def candidate_dirs(home: Path) -> list[str]:
     if _is_windows():
         appdata = os.environ.get("APPDATA") or str(home / "AppData" / "Roaming")
         local = os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
-        program_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
         dirs = [
             str(Path(local) / "Programs" / "opencode"),
             str(Path(appdata) / "npm"),
@@ -252,8 +249,9 @@ _KEEP_ENV = {
 }
 
 
-def child_env(opencode: str, env: dict[str, str] | None = None, home: Path | None = None,
-              config_content: str | None = None) -> dict[str, Any]:
+def child_env(
+    opencode: str, env: dict[str, str] | None = None, home: Path | None = None, config_content: str | None = None
+) -> dict[str, Any]:
     """A trimmed environment for OpenCode: no provider API keys, a trusted PATH,
     and the lockdown config injected through OPENCODE_CONFIG_CONTENT."""
     env = os.environ if env is None else env
@@ -296,7 +294,9 @@ def _spawn_argv(opencode: str, args: Sequence[str]) -> list[str]:
 
 
 # ----------------------------------------------------------------------- status
-def _run_status(argv: list[str], timeout: float = 10.0, env: dict[str, Any] | None = None) -> subprocess.CompletedProcess | None:
+def _run_status(
+    argv: list[str], timeout: float = 10.0, env: dict[str, Any] | None = None
+) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(
             argv,
@@ -493,7 +493,6 @@ class OpenCodeProvider:
             err_task = asyncio.create_task(drain_err())
             emitted = 0
             part_text: dict[str, str] = {}
-            finished = False
             try:
                 loop = asyncio.get_running_loop()
                 deadline = loop.time() + self.turn_timeout_s
@@ -535,7 +534,7 @@ class OpenCodeProvider:
                     if text == prev:
                         continue
                     if text.startswith(prev):
-                        delta = text[len(prev):]
+                        delta = text[len(prev) :]
                         part_text[pid] = text
                     else:
                         # Some versions stream independent deltas per part id.
@@ -547,8 +546,6 @@ class OpenCodeProvider:
                     self.timing.mark_token()
                     yield Delta(delta, emitted, 0)
                     emitted += len(delta)
-                    if "turn/completed" in str(event.get("type")):
-                        finished = True
                 # stdout closed
                 try:
                     async with asyncio.timeout(5):

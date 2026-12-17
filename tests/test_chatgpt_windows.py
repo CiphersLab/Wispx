@@ -63,7 +63,5 @@ def test_windows_child_env_and_spawn_argv(tmp_path, monkeypatch):
 def test_windows_login_status_runs_through_cmd_shim(tmp_path, monkeypatch):
     exe = _make_cmd(tmp_path, monkeypatch, "@echo off\r\necho Logged in using ChatGPT\r\n")
     assert chatgpt.login_status(str(exe)) == "chatgpt"
-    out = _make_cmd(
-        tmp_path, monkeypatch, "@echo off\r\necho You are not logged in\r\nexit /b 1\r\n"
-    )
+    out = _make_cmd(tmp_path, monkeypatch, "@echo off\r\necho You are not logged in\r\nexit /b 1\r\n")
     assert chatgpt.login_status(str(out)) == "signed-out"

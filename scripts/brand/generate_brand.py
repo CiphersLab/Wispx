@@ -67,14 +67,12 @@ def path_d() -> str:
 
 # ----------------------------------------------------------------- SVG
 def mark_svg(rounded: bool = True, size: int = SIZE) -> str:
-    stops = "".join(
-        f'<stop offset="{o}" stop-color="rgb({r},{g},{b})"/>' for o, (r, g, b) in STOPS
-    )
+    stops = "".join(f'<stop offset="{o}" stop-color="rgb({r},{g},{b})"/>' for o, (r, g, b) in STOPS)
     d = path_d()
     sx, sy, sr = SPARK
     tile = (
-        f'<rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>'
-        f'<rect x="32" y="32" width="960" height="960" rx="232" fill="none" stroke="url(#rim)" stroke-width="8"/>'
+        '<rect x="32" y="32" width="960" height="960" rx="232" fill="url(#bg)"/>'
+        '<rect x="32" y="32" width="960" height="960" rx="232" fill="none" stroke="url(#rim)" stroke-width="8"/>'
         if rounded
         else ""
     )
@@ -95,7 +93,9 @@ def mark_svg(rounded: bool = True, size: int = SIZE) -> str:
       <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.14"/>
     </linearGradient>
     <linearGradient id="stroke" gradientUnits="userSpaceOnUse" x1="208" y1="0" x2="800" y2="0">
-      """ + stops + """
+      """
+        + stops
+        + """
     </linearGradient>
     <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0" stop-color="#FFFFFF"/>
@@ -108,7 +108,7 @@ def mark_svg(rounded: bool = True, size: int = SIZE) -> str:
     )
     content = (
         bg
-        + (tile and f'<rect x="32" y="32" width="960" height="960" rx="232" fill="url(#sheen)"/>')
+        + (tile and '<rect x="32" y="32" width="960" height="960" rx="232" fill="url(#sheen)"/>')
         + f'<path d="{d}" fill="none" stroke="url(#stroke)" stroke-width="150" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" filter="url(#blurL)"/>'
         + f'<path d="{d}" fill="none" stroke="url(#stroke)" stroke-width="{STROKE}" stroke-linecap="round" stroke-linejoin="round"/>'
         + f'<path d="{d}" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="0.22" transform="translate(0,-18)"/>'
@@ -196,12 +196,17 @@ def render_mark(size: int = SIZE, rounded: bool = True) -> Image.Image:
         base[:, :, 2] = np.clip(base[:, :, 2] + sheen * 252 + wash * 246, 0, 255)
         tile = Image.fromarray(base.astype(np.uint8), "RGBA")
         mask = Image.new("L", (S, S), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((32 * k, 32 * k, (1024 - 32) * k, (1024 - 32) * k), radius=232 * k, fill=255)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            (32 * k, 32 * k, (1024 - 32) * k, (1024 - 32) * k), radius=232 * k, fill=255
+        )
         img.paste(tile, (0, 0), mask)
         # subtle inner rim
         rim = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         ImageDraw.Draw(rim).rounded_rectangle(
-            (36 * k, 36 * k, (1024 - 36) * k, (1024 - 36) * k), radius=228 * k, outline=(255, 255, 255, 46), width=max(1, int(4 * k))
+            (36 * k, 36 * k, (1024 - 36) * k, (1024 - 36) * k),
+            radius=228 * k,
+            outline=(255, 255, 255, 46),
+            width=max(1, int(4 * k)),
         )
         img.alpha_composite(rim)
 
@@ -236,13 +241,17 @@ def render_mark(size: int = SIZE, rounded: bool = True) -> Image.Image:
     # companion spark
     cx, cy, sr = SPARK[0] * k, SPARK[1] * k, SPARK[2] * k
     halo = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(halo).ellipse((cx - sr * 2.6, cy - sr * 2.6, cx + sr * 2.6, cy + sr * 2.6), fill=(125, 211, 252, 150))
+    ImageDraw.Draw(halo).ellipse(
+        (cx - sr * 2.6, cy - sr * 2.6, cx + sr * 2.6, cy + sr * 2.6), fill=(125, 211, 252, 150)
+    )
     halo = halo.filter(ImageFilter.GaussianBlur(26 * k))
     img.alpha_composite(halo)
     spark = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     ImageDraw.Draw(spark).ellipse((cx - sr, cy - sr, cx + sr, cy + sr), fill=(224, 242, 254, 255))
     inner = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(inner).ellipse((cx - sr * 0.72, cy - sr * 0.72, cx + sr * 0.72, cy + sr * 0.72), fill=(255, 255, 255, 255))
+    ImageDraw.Draw(inner).ellipse(
+        (cx - sr * 0.72, cy - sr * 0.72, cx + sr * 0.72, cy + sr * 0.72), fill=(255, 255, 255, 255)
+    )
     spark.alpha_composite(inner.filter(ImageFilter.GaussianBlur(sr * 0.16)))
     img.alpha_composite(spark)
 
@@ -250,8 +259,11 @@ def render_mark(size: int = SIZE, rounded: bool = True) -> Image.Image:
 
 
 def _font(px: int) -> ImageFont.FreeTypeFont:
-    for cand in ("C:/Windows/Fonts/segoeuib.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                 "/System/Library/Fonts/SFNS.ttf"):
+    for cand in (
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+    ):
         if os.path.exists(cand):
             try:
                 return ImageFont.truetype(cand, px)

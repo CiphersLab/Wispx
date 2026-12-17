@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 BRAND = ASSETS / "brand"
 ICON = BRAND / "wispx-icon-512.png"
-LOGO_LIGHT = ASSETS / "wispx-logo-light.png"   # dark text for light backgrounds
-LOGO_DARK = ASSETS / "wispx-logo-dark.png"     # light text for dark backgrounds
+LOGO_LIGHT = ASSETS / "wispx-logo-light.png"  # dark text for light backgrounds
+LOGO_DARK = ASSETS / "wispx-logo-dark.png"  # light text for dark backgrounds
 
 TEAL = (45, 212, 191, 255)
 SKY = (56, 189, 248, 255)
@@ -73,7 +73,18 @@ def card(canvas: Image.Image, box, radius: int, fill, outline=None, width: int =
     canvas.alpha_composite(layer)
 
 
-def pill(canvas: Image.Image, xy, text: str, fnt, fg, bg, outline=None, pad_x: int = 18, pad_y: int = 9, radius: int | None = None):
+def pill(
+    canvas: Image.Image,
+    xy,
+    text: str,
+    fnt,
+    fg,
+    bg,
+    outline=None,
+    pad_x: int = 18,
+    pad_y: int = 9,
+    radius: int | None = None,
+):
     x, y = xy
     d = ImageDraw.Draw(canvas)
     tw = d.textlength(text, font=fnt)
@@ -90,7 +101,9 @@ def paste_icon(canvas: Image.Image, size: int, xy, glow_color=None) -> None:
     if glow_color is not None:
         glow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         x, y = xy
-        ImageDraw.Draw(glow).ellipse((x + size * 0.08, y + size * 0.18, x + size * 0.92, y + size * 1.02), fill=glow_color)
+        ImageDraw.Draw(glow).ellipse(
+            (x + size * 0.08, y + size * 0.18, x + size * 0.92, y + size * 1.02), fill=glow_color
+        )
         glow = glow.filter(ImageFilter.GaussianBlur(size * 0.16))
         canvas.alpha_composite(glow)
     icon = Image.open(ICON).convert("RGBA").resize((size, size), Image.LANCZOS)
@@ -167,17 +180,24 @@ def hero(dark: bool) -> Image.Image:
     badge_text = "OPEN SOURCE ALTERNATIVE TO OPENAI SKYDIVE"
     f_badge = font(17, "semi")
     bx, by = 110, 168
-    pill(canvas, (bx, by), badge_text, f_badge,
-         (94, 234, 212, 255) if dark else (13, 116, 108, 255),
-         (45, 212, 191, 28) if dark else (45, 212, 191, 30),
-         (45, 212, 191, 90) if dark else (13, 148, 136, 80))
+    pill(
+        canvas,
+        (bx, by),
+        badge_text,
+        f_badge,
+        (94, 234, 212, 255) if dark else (13, 116, 108, 255),
+        (45, 212, 191, 28) if dark else (45, 212, 191, 30),
+        (45, 212, 191, 90) if dark else (13, 148, 136, 80),
+    )
 
     d = ImageDraw.Draw(canvas)
     text_main = WHITE if dark else INK
     text_mut = MUTED_DARK if dark else MUTED_LIGHT
     d.text((106, 218), "Talk, it clicks.", font=font(102, "bold"), fill=text_main)
     y = 352
-    d.text((110, y), "A voice-and-screen companion for Windows, Linux and macOS.", font=font(27, "semi"), fill=text_main)
+    d.text(
+        (110, y), "A voice-and-screen companion for Windows, Linux and macOS.", font=font(27, "semi"), fill=text_main
+    )
     y += 44
     d.text((110, y), "Works with any model — Claude Code, Codex, OpenCode,", font=font(25, "reg"), fill=text_mut)
     y += 34
@@ -188,9 +208,17 @@ def hero(dark: bool) -> Image.Image:
     x, cy = 110, 518
     f_chip = font(19, "semi")
     for label in chips:
-        w, _ = pill(canvas, (x, cy), label, f_chip, text_main,
-                    (255, 255, 255, 16) if dark else (255, 255, 255, 230),
-                    (255, 255, 255, 38) if dark else (15, 23, 42, 26), pad_x=16, pad_y=8)
+        w, _ = pill(
+            canvas,
+            (x, cy),
+            label,
+            f_chip,
+            text_main,
+            (255, 255, 255, 16) if dark else (255, 255, 255, 230),
+            (255, 255, 255, 38) if dark else (15, 23, 42, 26),
+            pad_x=16,
+            pad_y=8,
+        )
         x += w + 10
 
     # right art: glowing icon + floating command pills
@@ -203,9 +231,18 @@ def hero(dark: bool) -> Image.Image:
     ]
     f_mono = font(20, "mono")
     for text, px, py in cmds:
-        pill(canvas, (px, py), text, f_mono, (224, 231, 255, 255),
-             (11, 18, 38, 235) if not dark else (15, 23, 48, 245),
-             (125, 211, 252, 90), pad_x=15, pad_y=8, radius=14)
+        pill(
+            canvas,
+            (px, py),
+            text,
+            f_mono,
+            (224, 231, 255, 255),
+            (11, 18, 38, 235) if not dark else (15, 23, 48, 245),
+            (125, 211, 252, 90),
+            pad_x=15,
+            pad_y=8,
+            radius=14,
+        )
 
     # soft border
     d.rectangle((0, 0, W - 1, H - 1), outline=(255, 255, 255, 26) if dark else (15, 23, 42, 14), width=2)
@@ -215,14 +252,18 @@ def hero(dark: bool) -> Image.Image:
 # --------------------------------------------------------------- how it works
 def how_it_works() -> Image.Image:
     W, H = 1600, 820
-    dark = True
     canvas = gradient_bg(W, H, (10, 15, 34), (20, 21, 55))
     add_glow(canvas, 150, 80, 320, 240, TEAL, 180, 45)
     add_glow(canvas, 1450, 700, 400, 300, VIOLET, 190, 60)
 
     d = ImageDraw.Draw(canvas)
     d.text((90, 62), "How Wispx works", font=font(46, "bold"), fill=WHITE)
-    d.text((92, 126), "Screen and voice stream in. Every command line is checked, then acted on.", font=font(24, "reg"), fill=MUTED_DARK)
+    d.text(
+        (92, 126),
+        "Screen and voice stream in. Every command line is checked, then acted on.",
+        font=font(24, "reg"),
+        fill=MUTED_DARK,
+    )
 
     def box(x, y, w, h, title, sub, accent, title_size=26):
         card(canvas, (x, y, x + w, y + h), 22, (255, 255, 255, 16), (255, 255, 255, 40), 2)
@@ -240,10 +281,27 @@ def how_it_works() -> Image.Image:
     box(80, 195, 310, 120, "Screen stream", "change-gated, timestamped frames", TEAL)
     box(80, 395, 310, 110, "Voice / text", "push to talk or type a request", SKY)
 
-    box(480, 175, 330, 160, "Planner model", "writes one command per line: click, type, press, drag, scroll, done.", VIOLET)
+    box(
+        480,
+        175,
+        330,
+        160,
+        "Planner model",
+        "writes one command per line: click, type, press, drag, scroll, done.",
+        VIOLET,
+    )
     box(480, 420, 290, 140, "Decision model", "fast yes/no: is this for me? risky? done?", AMBER, title_size=24)
 
-    box(895, 175, 290, 160, "Safety gate", "rules · risk check · confirmation for send, delete, pay and credentials.", TEAL, title_size=24)
+    box(
+        895,
+        175,
+        290,
+        160,
+        "Safety gate",
+        "rules · risk check · confirmation for send, delete, pay and credentials.",
+        TEAL,
+        title_size=24,
+    )
     box(1268, 175, 250, 160, "OS executor", "mouse, keyboard and apps on your computer.", SKY, title_size=24)
 
     # arrows
@@ -260,8 +318,17 @@ def how_it_works() -> Image.Image:
     d.text((770, 666), "fresh frames flow back", font=font(19, "semi"), fill=MUTED_DARK)
 
     # stop note
-    pill(canvas, (480, 735), "Esc twice stops everything  ·  touching the mouse or keyboard pauses", font(19, "semi"),
-         (254, 243, 199, 255), (251, 191, 36, 24), (251, 191, 36, 90), pad_x=22, pad_y=10)
+    pill(
+        canvas,
+        (480, 735),
+        "Esc twice stops everything  ·  touching the mouse or keyboard pauses",
+        font(19, "semi"),
+        (254, 243, 199, 255),
+        (251, 191, 36, 24),
+        (251, 191, 36, 90),
+        pad_x=22,
+        pad_y=10,
+    )
 
     d = ImageDraw.Draw(canvas)
     d.rectangle((0, 0, W - 1, H - 1), outline=(255, 255, 255, 26), width=2)
@@ -291,7 +358,9 @@ def modes() -> Image.Image:
         # accent top strip + icon tile
         layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         ld = ImageDraw.Draw(layer)
-        ld.rounded_rectangle((x + 24, y0 + 24, x + 24 + 56, y0 + 24 + 56), radius=16, fill=(accent[0], accent[1], accent[2], 38))
+        ld.rounded_rectangle(
+            (x + 24, y0 + 24, x + 24 + 56, y0 + 24 + 56), radius=16, fill=(accent[0], accent[1], accent[2], 38)
+        )
         cx, cy = x + 24 + 28, y0 + 24 + 28
         col = accent
         if glyph == "dry":
@@ -302,7 +371,18 @@ def modes() -> Image.Image:
             ld.line((cx - 17, cy - 5, cx + 17, cy - 5), fill=col, width=3)
             ld.polygon([(cx + 2, cy + 1), (cx + 13, cy + 6), (cx + 7, cy + 8), (cx + 4, cy + 13)], fill=col)
         elif glyph == "drive":
-            ld.polygon([(cx - 11, cy - 16), (cx + 15, cy + 2), (cx + 4, cy + 5), (cx + 10, cy + 16), (cx + 4, cy + 18), (cx - 3, cy + 7), (cx - 11, cy + 13)], fill=col)
+            ld.polygon(
+                [
+                    (cx - 11, cy - 16),
+                    (cx + 15, cy + 2),
+                    (cx + 4, cy + 5),
+                    (cx + 10, cy + 16),
+                    (cx + 4, cy + 18),
+                    (cx - 3, cy + 7),
+                    (cx - 11, cy + 13),
+                ],
+                fill=col,
+            )
         else:
             ld.line((cx - 13, cy + 13, cx + 11, cy - 11), fill=col, width=4)
             ld.polygon([(cx + 13, cy - 13), (cx + 3, cy - 11), (cx + 11, cy - 3)], fill=col)
@@ -314,11 +394,17 @@ def modes() -> Image.Image:
 
         # active underline tint
         d = ImageDraw.Draw(canvas)
-        d.rounded_rectangle((x + 24, y0 + ch - 28, x + 64, y0 + ch - 22), radius=3, fill=(accent[0], accent[1], accent[2], 255))
+        d.rounded_rectangle(
+            (x + 24, y0 + ch - 28, x + 64, y0 + ch - 22), radius=3, fill=(accent[0], accent[1], accent[2], 255)
+        )
 
     d = ImageDraw.Draw(canvas)
-    d.text((72, 498), "All modes:  Esc twice stops everything  ·  passwords are never read  ·  send, delete, pay and credentials ask first",
-           font=font(18, "semi"), fill=MUTED_LIGHT)
+    d.text(
+        (72, 498),
+        "All modes:  Esc twice stops everything  ·  passwords are never read  ·  send, delete, pay and credentials ask first",
+        font=font(18, "semi"),
+        fill=MUTED_LIGHT,
+    )
     d.rectangle((0, 0, W - 1, H - 1), outline=(15, 23, 42, 16), width=2)
     return canvas.convert("RGB")
 
@@ -331,11 +417,20 @@ def why() -> Image.Image:
     add_glow(canvas, 1420, 560, 420, 280, VIOLET, 190, 65)
     d = ImageDraw.Draw(canvas)
     d.text((76, 52), "Built for real control", font=font(44, "bold"), fill=WHITE)
-    d.text((78, 114), "Open source, model-agnostic, and fast where it actually matters.", font=font(23, "reg"), fill=MUTED_DARK)
+    d.text(
+        (78, 114),
+        "Open source, model-agnostic, and fast where it actually matters.",
+        font=font(23, "reg"),
+        fill=MUTED_DARK,
+    )
 
     items = [
         ("Open source · MIT", "Fork it, audit it, make it yours.", TEAL),
-        ("Any model", "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, local models, Claude Code, Codex and OpenCode.", VIOLET),
+        (
+            "Any model",
+            "OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, local models, Claude Code, Codex and OpenCode.",
+            VIOLET,
+        ),
         ("Windows · Linux · macOS", "One brain and protocol, native clients on every desktop.", SKY),
         ("Runs as commands stream", "The first click happens while the plan is still being written.", TEAL),
         ("Safety gate built in", "Every line passes rules and risk checks. Irreversible actions ask first.", AMBER),
