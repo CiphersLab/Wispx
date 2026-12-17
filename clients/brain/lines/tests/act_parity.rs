@@ -11,12 +11,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde_json::{Map, Value, json};
 use wispx_lines::draw::DrawBudget;
 use wispx_lines::elements::{ElementStore, ElementTable, clean_text, element_role, parse_table};
 use wispx_lines::events::{HeldState, OsEvent, PlanError, plan_events, release_all};
 use wispx_lines::keys::{KEY_NAMES, MODIFIER_FLAGS, key_code};
 use wispx_lines::mapping::Mapping;
-use serde_json::{Map, Value, json};
 
 fn act() -> Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lines_cases.json");

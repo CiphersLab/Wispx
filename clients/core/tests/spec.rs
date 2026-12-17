@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use serde_json::{Value, json};
 use wispx_client_core::media::HEADER_BYTES;
 use wispx_client_core::privacy::{AxNode, CaptureScope, TargetBinding, element_table};
 use wispx_client_core::protocol::*;
-use serde_json::{Value, json};
 
 fn spec() -> Value {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
