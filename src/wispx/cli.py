@@ -608,7 +608,9 @@ def opencode_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str |
         "signed-out": "not signed in",
         "unknown": "sign-in state unknown",
     }[state]
-    line = f"OpenCode CLI at {binary}, {words}" + ("; selected" if selected else "; use it with --provider opencode:<provider/model>")
+    line = f"OpenCode CLI at {binary}, {words}" + (
+        "; selected" if selected else "; use it with --provider opencode:<provider/model>"
+    )
     fix = None
     if selected and state != "signed-in":
         fix = f"OpenCode is selected but the OpenCode CLI is {words}. {opencode.SIGN_IN_HINT}"
