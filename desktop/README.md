@@ -80,6 +80,11 @@ The Electron main process finds it at `resources/native/wispx-windows.exe` when 
 (or `clients/target/release/` during development) and reports availability in `app-info`.
 If it is missing, Background and Guide stay disabled with a clear tooltip.
 
+The Electron macOS build does not bundle a native Rust client yet
+(`findNative()` returns none on `darwin`), so Background and Guide stay disabled on
+macOS; the frozen Swift app in `../app/` remains the reference. The release workflow
+builds `wispx-windows` on Windows and `wispx-linux` on Linux.
+
 ## Package installers
 
 ```bash

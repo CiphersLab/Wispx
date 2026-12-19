@@ -51,7 +51,7 @@ https://github.com/user-attachments/assets/9b38ee22-797f-4701-bb23-9c635989848e
 | --- | --- |
 | Python brain (`src/wispx`) | Working on Windows, Linux and macOS; test suite passes (8 MSI tests need PowerShell script execution allowed) |
 | Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
-| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup. Runs the bundled Python brain for Dry run and Drive (live, with confirmation), and the bundled native Rust client (`wispx-windows` / `wispx-linux`) against a local brain for Background and Guide. Packaged by the Desktop release workflow. Voice capture and the companion overlay come next |
+| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup. Runs the bundled Python brain for Dry run and Drive (live, with confirmation), and the bundled native Rust client (`wispx-windows` / `wispx-linux`; not bundled on macOS yet) against a local brain for Background and Guide. Packaged by the Desktop release workflow. Voice capture and the companion overlay come next |
 | Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
 | Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI (Windows, macOS, Linux), **OpenCode CLI** (free models available) |
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
@@ -82,15 +82,28 @@ brain bundled inside the app) and attached to
 > bundled native Rust client (`wispx-windows` on Windows, `wispx-linux` on Linux).
 > Voice capture and the companion overlay are still in progress.
 
+### Platform status
+
+| Platform | Installer | Background / Guide | On-device speech setup | Notes |
+| --- | --- | --- | --- | --- |
+| **Windows 10/11** | NSIS `.exe` | Bundled `wispx-windows.exe` (rust preview) | Yes | Tray app + Desktop and Start Menu shortcuts. Native Windows backends are still a preview (see `clients/windows/README.md`). |
+| **Linux x64** | AppImage, `.deb` | Bundled `wispx-linux` (rust preview) | Yes | X11 verified in CI; Wayland portal paths are less exercised. |
+| **macOS 14+** | DMG (Intel x64) | **Not bundled in the Electron app yet** — uses the frozen Swift app in `app/` as reference | Yes | Electron DMG runs Dry run and Drive through the Python brain; Background/Guide stay disabled there. |
+
+New builds are attached to [Releases](https://github.com/CiphersLab/Wispx/releases)
+whenever a `desktop-v*` tag is pushed (maintainers: bump `desktop/package.json`, tag,
+and push the tag).
+
 ### First run (non-technical flow)
 
 1. **Open Wispx** from the tray/menu-bar icon or Start menu.
 2. **Choose how Wispx thinks** on the welcome screen:
    - **Try the free demo** — offline, no account, no key. Runs a scripted model on your
      real screen in Dry run.
-   - **Use my OpenCode login** — if you already use OpenCode on this computer, paste a
-     **free model** name such as `opencode/deepseek-v4.1-flash-free` (or leave blank for
-     OpenCode's default). **This path costs nothing per request.**
+   - **Use my OpenCode login** — if you already use OpenCode on this computer, pick a
+     model from the dropdown (or leave **OpenCode default**) and click **Connect OpenCode**.
+     **This path costs nothing per request** for free models; the list comes from your
+     signed-in OpenCode account.
    - **Use an API key or local model** — OpenRouter, OpenAI, Anthropic or Gemini (key is
      stored encrypted with your OS credential storage), or Ollama / LM Studio / vLLM.
 3. **Ask something** in plain language, e.g. “open the Downloads folder”. Wispx starts
