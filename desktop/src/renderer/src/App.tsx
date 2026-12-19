@@ -27,9 +27,19 @@ interface AppInfo {
 
 const MODES: { id: Mode; label: string; blurb: string; available: boolean }[] = [
   { id: 'dry-run', label: 'Dry run', blurb: 'Plans every step and shows where it would act. Clicks nothing.', available: true },
-  { id: 'background', label: 'Background', blurb: 'Acts inside the target app. Coming with the native client.', available: false },
+  {
+    id: 'background',
+    label: 'Background',
+    blurb: 'Acts inside the target app without moving your pointer. Needs the native Rust client (wispx-windows), not wired into this Electron build yet.',
+    available: false
+  },
   { id: 'drive', label: 'Drive', blurb: 'Uses your real mouse and keyboard. Press Esc twice to stop.', available: true },
-  { id: 'guide', label: 'Guide', blurb: 'Explains, points and draws without acting. Coming soon.', available: false }
+  {
+    id: 'guide',
+    label: 'Guide',
+    blurb: 'Explains, points and draws without acting. Needs the native Rust client (wispx-windows), not wired into this Electron build yet.',
+    available: false
+  }
 ]
 
 const API_PROVIDERS: { id: ApiProvider; label: string; model: string; placeholder: string }[] = [
@@ -785,7 +795,7 @@ export default function App() {
                 className={`mode ${mode === m.id ? 'selected' : ''} ${!m.available ? 'disabled' : ''}`}
                 onClick={() => m.available && setMode(m.id)}
                 disabled={!m.available || running}
-                title={m.available ? m.blurb : 'Coming with the native desktop client'}
+                title={m.available ? m.blurb : `${m.blurb} Coming soon.`}
               >
                 {m.label}
               </button>
