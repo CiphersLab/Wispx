@@ -5,6 +5,7 @@ export interface AppInfo {
   platform: NodeJS.Platform
   electron: string
   cli: { available: boolean; path: string }
+  native: { available: boolean; path: string }
   prefs: {
     providerType: 'demo' | 'opencode' | 'codex' | 'api' | 'local'
     model: string

@@ -12,6 +12,8 @@ extraResources:
     to: resources
   - from: brain
     to: brain
+  - from: native
+    to: native
 asar: true
 win:
   target:

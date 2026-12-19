@@ -12,6 +12,7 @@ interface AppInfo {
   platform: string
   electron: string
   cli: { available: boolean; path: string }
+  native: { available: boolean; path: string }
   prefs: {
     providerType: ProviderType
     model: string
@@ -25,20 +26,20 @@ interface AppInfo {
   }
 }
 
-const MODES: { id: Mode; label: string; blurb: string; available: boolean }[] = [
-  { id: 'dry-run', label: 'Dry run', blurb: 'Plans every step and shows where it would act. Clicks nothing.', available: true },
+const MODES: { id: Mode; label: string; blurb: string; needsNative?: boolean }[] = [
+  { id: 'dry-run', label: 'Dry run', blurb: 'Plans every step and shows where it would act. Clicks nothing.' },
   {
     id: 'background',
     label: 'Background',
-    blurb: 'Acts inside the target app without moving your pointer. Needs the native Rust client (wispx-windows), not wired into this Electron build yet.',
-    available: false
+    blurb: 'Acts inside the target app without moving your pointer. Esc twice stops.',
+    needsNative: true
   },
-  { id: 'drive', label: 'Drive', blurb: 'Uses your real mouse and keyboard. Press Esc twice to stop.', available: true },
+  { id: 'drive', label: 'Drive', blurb: 'Uses your real mouse and keyboard. Esc twice stops.' },
   {
     id: 'guide',
     label: 'Guide',
-    blurb: 'Explains, points and draws without acting. Needs the native Rust client (wispx-windows), not wired into this Electron build yet.',
-    available: false
+    blurb: 'Explains and points without acting. Esc twice stops.',
+    needsNative: true
   }
 ]
 
@@ -287,6 +288,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [view, state])
 
+  const nativeReady = state?.native.available ?? false
+  const modes = useMemo(
+    () => MODES.map((m) => ({ ...m, available: !m.needsNative || nativeReady })),
+    [nativeReady]
+  )
+
   const startRun = useCallback(async (request: string, runMode: Mode, confirmLive: boolean) => {
     setNotice(null)
     setLines([])
@@ -313,11 +320,11 @@ export default function App() {
         setPendingLive(request)
         return
       }
-      if (!MODES.find((m) => m.id === mode)?.available) return
+      if (!modes.find((m) => m.id === mode)?.available) return
       setText('')
       void startRun(request, mode, false)
     },
-    [mode, running, startRun, text]
+    [mode, modes, running, startRun, text]
   )
 
   const confirmLiveRun = useCallback(() => {
@@ -424,7 +431,7 @@ export default function App() {
     if (def) setApiModel(def.model)
   }
 
-  const activeMode = MODES.find((m) => m.id === mode) ?? MODES[0]
+  const activeMode = modes.find((m) => m.id === mode) ?? modes[0]
   const prefs = state?.prefs
   const cliReady = state?.cli.available ?? false
 
@@ -704,6 +711,13 @@ export default function App() {
             {cliReady ? 'Wispx runner found' : 'Wispx runner missing'}
             {state?.cli.path ? <code title={state.cli.path}>{state.cli.path.split(/[\\/]/).slice(-2).join('/')}</code> : null}
           </div>
+          <div className="runner-status">
+            <span className={`status-dot ${nativeReady ? 'ok' : ''}`} />
+            {nativeReady ? 'Native client found (Background/Guide)' : 'Native client missing (Background/Guide unavailable)'}
+            {state?.native.path ? (
+              <code title={state.native.path}>{state.native.path.split(/[\\/]/).slice(-2).join('/')}</code>
+            ) : null}
+          </div>
 
           {formError && <div className="banner error">{formError}</div>}
 
@@ -788,14 +802,18 @@ export default function App() {
           </div>
 
           <section className="modes" aria-label="Mode">
-            {MODES.map((m) => (
+            {modes.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 className={`mode ${mode === m.id ? 'selected' : ''} ${!m.available ? 'disabled' : ''}`}
                 onClick={() => m.available && setMode(m.id)}
                 disabled={!m.available || running}
-                title={m.available ? m.blurb : `${m.blurb} Coming soon.`}
+                title={
+                  m.available
+                    ? m.blurb
+                    : 'Requires the native Rust client (wispx-windows.exe), which is not included in this build.'
+                }
               >
                 {m.label}
               </button>

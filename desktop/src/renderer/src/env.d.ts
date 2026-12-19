@@ -8,6 +8,7 @@ interface WispxAppInfo {
   platform: string
   electron: string
   cli: { available: boolean; path: string }
+  native: { available: boolean; path: string }
   prefs: {
     providerType: ProviderType
     model: string

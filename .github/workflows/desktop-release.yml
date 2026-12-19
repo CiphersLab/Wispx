@@ -77,6 +77,22 @@ jobs:
             exit 1
           fi
 
+      - name: Build native Rust client (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path clients/Cargo.toml -p wispx-windows --locked
+          New-Item -ItemType Directory -Force desktop/native | Out-Null
+          Copy-Item clients/target/release/wispx-windows.exe desktop/native/wispx-windows.exe
+
+      - name: Build native Rust client (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo build --release --manifest-path clients/Cargo.toml -p wispx-linux --locked
+          mkdir -p desktop/native
+          cp clients/target/release/wispx-linux desktop/native/wispx-linux
+
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci

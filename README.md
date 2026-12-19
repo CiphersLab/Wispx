@@ -51,7 +51,7 @@ https://github.com/user-attachments/assets/9b38ee22-797f-4701-bb23-9c635989848e
 | --- | --- |
 | Python brain (`src/wispx`) | Working on Windows, Linux and macOS; test suite passes (8 MSI tests need PowerShell script execution allowed) |
 | Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
-| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup; runs the bundled Python brain for Dry run and Drive (live, with confirmation) on Windows/Linux/macOS; packaged by the Desktop release workflow. Background/Guide, voice capture and the native client come next |
+| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup. Runs the bundled Python brain for Dry run and Drive (live, with confirmation), and the bundled native Rust client (`wispx-windows` / `wispx-linux`) against a local brain for Background and Guide. Packaged by the Desktop release workflow. Voice capture and the companion overlay come next |
 | Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
 | Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI (Windows, macOS, Linux), **OpenCode CLI** (free models available) |
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
@@ -78,8 +78,9 @@ brain bundled inside the app) and attached to
 > certificates are added as repository secrets (`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`,
 > `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`, `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` /
 > `APPLE_TEAM_ID`). Current preview builds support **Dry run** and **Drive (live, with
-> confirmation)** using the bundled Python brain; Background/Guide modes, voice capture
-> and the native desktop client are still in progress.
+> confirmation)** using the bundled Python brain, and **Background / Guide** through the
+> bundled native Rust client (`wispx-windows` on Windows, `wispx-linux` on Linux).
+> Voice capture and the companion overlay are still in progress.
 
 ### First run (non-technical flow)
 
@@ -99,9 +100,11 @@ brain bundled inside the app) and attached to
    Wispx then controls your real mouse and keyboard; press **Esc twice** at any time to
    stop. Sending, deleting, paying and passwords still ask first.
 
-Background and Guide modes, push-to-talk microphone capture and the companion overlay
-arrive with the native desktop client. The `desktop/README.md` explains the packaging
-workflow and local builds.
+Background and Guide modes run through the native Rust client bundled in the desktop
+installer on Windows and Linux (the Electron app starts a local `wispx serve` brain on
+loopback and connects the client to it). Push-to-talk microphone capture and the companion
+overlay come next. The `desktop/README.md` explains the native build, packaging workflow
+and local builds.
 
 To publish installers, maintainers tag a version:
 
@@ -570,14 +573,15 @@ What works today:
   (`resources/brain/wispx(.exe)`, built with PyInstaller) via `wispx run`, streams its
   plan/result lines into the task panel, and supports **Stop**. **Dry run** never posts
   input; **Drive** runs live only after an explicit confirmation dialog. **Background**
-  and **Guide** are shown as coming with the native client.
+  and **Guide** start a local `wispx serve` brain and launch the bundled native Rust
+  client (`resources/native/wispx-windows.exe` or `wispx-linux`) against it; the modes
+  stay disabled if that binary is not in the build.
 - Packaging via electron-builder: NSIS on Windows, DMG on macOS, AppImage + deb on Linux.
   `desktop/README.md` has the bundle and release instructions.
 
-Next steps: add the native client core for Background/Guide modes, push-to-talk voice
-capture, the companion overlay, and the permission onboarding flow. The frozen Swift app
-in `app/` remains the reference for UX and edge cases. Installers are unsigned until
-release signing keys/certificates are configured.
+Next steps: push-to-talk voice capture, the companion overlay, and the permission
+onboarding flow. The frozen Swift app in `app/` remains the reference for UX and edge
+cases. Installers are unsigned until release signing keys/certificates are configured.
 
 ## Command line
 

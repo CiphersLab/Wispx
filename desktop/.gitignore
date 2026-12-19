@@ -2,4 +2,6 @@ node_modules/
 out/
 release/
 brain/
+native/*
+!native/.gitkeep
 *.log

@@ -8,10 +8,13 @@ Windows, Linux and macOS.
 
 ```
 src/main/index.ts       Electron main: tray, popover, shortcut, IPC, preferences,
-                        safeStorage API keys, runs the bundled brain via wispx run
+                        safeStorage API keys, runs the bundled brain via wispx run and
+                        the native Rust client against a local wispx serve brain
 src/preload/index.ts    contextBridge API exposed to the renderer
 src/renderer/           React + TypeScript UI (Vite)
 resources/icon.png|ico  App / tray icons (generated from scripts/brand)
+native/                 Bundled native client binary (wispx-windows.exe / wispx-linux);
+                        only .gitkeep is committed
 electron-builder.yml    NSIS (Windows), DMG (macOS), AppImage + deb (Linux)
 ```
 
@@ -58,6 +61,25 @@ python -m PyInstaller --noconfirm --clean --onefile --name wispx \
 `desktop/brain/` is generated and gitignored. GitHub Actions does this on every OS in
 `.github/workflows/desktop-release.yml`.
 
+## Bundle the native Rust client
+
+Background and Guide need the native client next to the brain in `resources/native/`:
+
+```bash
+# Windows (needs Rust + MSVC Build Tools, or a GNU toolchain)
+cargo build --release --manifest-path clients/Cargo.toml -p wispx-windows --locked
+mkdir desktop/native
+cp clients/target/release/wispx-windows.exe desktop/native/
+
+# Linux
+cargo build --release --manifest-path clients/Cargo.toml -p wispx-linux --locked
+cp clients/target/release/wispx-linux desktop/native/
+```
+
+The Electron main process finds it at `resources/native/wispx-windows.exe` when packaged
+(or `clients/target/release/` during development) and reports availability in `app-info`.
+If it is missing, Background and Guide stay disabled with a clear tooltip.
+
 ## Package installers
 
 ```bash
@@ -101,8 +123,14 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
 - Runs the bundled brain via `wispx run` and streams plan/result lines into the task
   panel; **Stop** cancels the process.
 - **Dry run** never posts input. **Drive** asks for an explicit confirmation before live
-  input. **Background** and **Guide** are disabled until the native client core is wired
-  in (the CLI runner does not implement them).
+  input.
+- **Background** and **Guide** start a local `wispx serve` brain on a free loopback port
+  (with the saved provider/decider/key environment) and launch the bundled native Rust
+  client against it: `wispx-windows.exe --brain ws://127.0.0.1:<port>/v1/session --mode
+  background|guide --text ... --seconds 120`. Output streams into the same task log;
+  changing settings restarts the brain. The modes are enabled only when the native binary
+  is present (Windows/Linux installers; disabled with an explanation otherwise). The
+  native Windows runner still refuses Drive, which stays on `wispx run`.
 - Provider choices include **free OpenCode models** (`-free` model names), **Codex** on
   Windows/macOS/Linux (Windows uses trusted `.exe`/`.cmd` shims), API keys encrypted in the
   OS credential store, or local models.
@@ -118,7 +146,7 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
 | Channel | Purpose |
 | --- | --- |
 | `wispx:get-state` / `wispx:save-prefs` | Preferences (provider type/model, API provider, encrypted key) |
-| `wispx:run` | Start a task (`text`, `mode`, `confirmLive`); validates and spawns the bundled brain |
+| `wispx:run` | Start a task (`text`, `mode`, `confirmLive`): dry-run/drive spawn `wispx run`; background/guide start the local `wispx serve` brain and spawn the native Rust client |
 | `wispx:run-event` | Streamed `line` and `exit` events back to the renderer |
 | `wispx:cancel-run` | Stop the active task process |
 | `wispx:opencode-models` | List the models available to the signed-in OpenCode account (via `wispx models --provider opencode --json`) for the Settings/onboarding dropdown |

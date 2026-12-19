@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, shell, safeStorage } from 'electron'
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 
 const APP_ID = 'ai.wispx.app'
@@ -41,6 +42,9 @@ let popover: BrowserWindow | null = null
 let tray: Tray | null = null
 let activeRun: ChildProcessWithoutNullStreams | null = null
 let activeSpeech: ChildProcessWithoutNullStreams | null = null
+let activeBrain: ChildProcessWithoutNullStreams | null = null
+let brainPort = 0
+let brainStarting: Promise<{ ok: true; port: number } | { ok: false; error: string }> | null = null
 let prefsCache: StoredPrefs | null = null
 
 const SPEECH_MODELS = ['parakeet:v3', 'whisper:small', 'canary:180m-flash', 'whisper:turbo']
@@ -149,14 +153,34 @@ function findCli(): { path: string | null; tried: string[] } {
   return { path: null, tried: candidates }
 }
 
+function findNative(): { path: string | null; tried: string[] } {
+  const name = process.platform === 'win32' ? 'wispx-windows.exe' : process.platform === 'linux' ? 'wispx-linux' : ''
+  if (!name) return { path: null, tried: [] }
+  const candidates: string[] = []
+  if (process.env.WISPX_NATIVE) candidates.push(process.env.WISPX_NATIVE)
+  if (app.isPackaged) {
+    candidates.push(join(process.resourcesPath, 'native', name))
+  } else {
+    const repo = join(__dirname, '..', '..', '..')
+    candidates.push(join(repo, 'clients', 'target', 'release', name))
+    candidates.push(join(repo, 'desktop', 'native', name))
+  }
+  for (const c of candidates) {
+    if (c && existsSync(c)) return { path: c, tried: candidates }
+  }
+  return { path: null, tried: candidates }
+}
+
 function publicState() {
   const prefs = loadPrefs()
   const cli = findCli()
+  const native = findNative()
   return {
     version: app.getVersion(),
     platform: process.platform,
     electron: process.versions.electron,
     cli: { available: Boolean(cli.path), path: cli.path ?? '' },
+    native: { available: Boolean(native.path), path: native.path ?? '' },
     prefs: {
       providerType: prefs.providerType,
       model: prefs.model,
@@ -290,6 +314,135 @@ function buildRunArgs(prefs: StoredPrefs, text: string, mode: RunMode, confirmLi
   return args
 }
 
+function buildEnv(prefs: StoredPrefs): { env: NodeJS.ProcessEnv; error?: string } {
+  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+  if (prefs.providerType === 'api') {
+    const key = decryptKey()
+    if (key) env[API_DEFAULTS[prefs.apiProvider].env] = key
+    else return { env, error: 'No API key is saved. Add one in Settings.' }
+  }
+  return { env }
+}
+
+function stopBrain(): void {
+  if (activeBrain) {
+    const brain = activeBrain
+    activeBrain = null
+    try {
+      brain.kill()
+    } catch {
+      /* already gone */
+    }
+  }
+  brainPort = 0
+}
+
+function pickFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      server.close((err) => (err ? reject(err) : resolve(port)))
+    })
+  })
+}
+
+async function ensureBrain(prefs: StoredPrefs): Promise<{ ok: true; port: number } | { ok: false; error: string }> {
+  if (activeBrain && brainPort) return { ok: true, port: brainPort }
+  if (brainStarting) return brainStarting
+  const cli = findCli()
+  if (!cli.path) {
+    return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app or build the brain bundle.' }
+  }
+  const spec = providerSpec(prefs)
+  if (!spec) return { ok: false, error: 'Choose a provider in Settings first.' }
+  const built = buildEnv(prefs)
+  if (built.error) return { ok: false, error: built.error }
+  const cliPath = cli.path
+  const env = built.env
+  const run = (async (): Promise<{ ok: true; port: number } | { ok: false; error: string }> => {
+    let port: number
+    try {
+      port = await pickFreePort()
+    } catch (err) {
+      return { ok: false, error: `Could not pick a local port for the brain: ${(err as Error).message}` }
+    }
+    const cwd = app.getPath('userData')
+    mkdirSync(cwd, { recursive: true })
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(
+        cliPath,
+        ['serve', '--host', '127.0.0.1', '--port', String(port), '--provider', spec, '--decider', cleanDecider(prefs.decider)],
+        { cwd, env, windowsHide: true }
+      )
+    } catch (err) {
+      return { ok: false, error: `Could not start the Wispx brain server: ${(err as Error).message}` }
+    }
+    return await new Promise((resolve) => {
+      let settled = false
+      let out = ''
+      let errTail = ''
+      const finish = (result: { ok: true; port: number } | { ok: false; error: string }) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(result)
+      }
+      const timer = setTimeout(() => {
+        try {
+          child.kill()
+        } catch {
+          /* already gone */
+        }
+        finish({
+          ok: false,
+          error: `The Wispx brain server did not start in time.${errTail.trim() ? ` ${errTail.trim().slice(-300)}` : ''}`
+        })
+      }, 15000)
+      child.stdout.setEncoding('utf8')
+      child.stderr.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        if (settled) return
+        out += chunk
+        if (out.includes('brain listening on')) {
+          activeBrain = child
+          brainPort = port
+          finish({ ok: true, port })
+        }
+      })
+      child.stderr.on('data', (chunk: string) => {
+        errTail = (errTail + chunk).slice(-1000)
+      })
+      child.on('error', (err) => {
+        if (activeBrain === child) stopBrain()
+        finish({ ok: false, error: `Could not start the Wispx brain server: ${err.message}` })
+      })
+      child.on('close', (code) => {
+        if (activeBrain === child) {
+          activeBrain = null
+          brainPort = 0
+        }
+        if (!settled) {
+          const detail = errTail.trim().split(/\r?\n/).slice(-3).join(' ')
+          finish({
+            ok: false,
+            error: detail ? `The Wispx brain server stopped (exit ${code ?? -1}): ${detail}` : `The Wispx brain server stopped (exit ${code ?? -1})`
+          })
+        }
+      })
+    })
+  })()
+  brainStarting = run
+  try {
+    return await run
+  } finally {
+    if (brainStarting === run) brainStarting = null
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('wispx:app-info', () => publicState())
 
@@ -331,10 +484,11 @@ function registerIpc(): void {
     }
     if (providerType === 'local' && !next.model) throw new Error('Enter a local model spec, e.g. ollama:qwen3-vl:8b')
     savePrefs(next)
+    stopBrain()
     return publicState()
   })
 
-  ipcMain.handle('wispx:run', (event, payload: unknown) => {
+  ipcMain.handle('wispx:run', async (event, payload: unknown) => {
     const p = (payload ?? {}) as Record<string, unknown>
     const text = typeof p.text === 'string' ? p.text.trim() : ''
     if (!text) throw new Error('Ask Wispx something first')
@@ -343,6 +497,75 @@ function registerIpc(): void {
     const confirmLive = p.confirmLive === true
     if (activeRun) throw new Error('Wispx is already working on a task')
     const prefs = loadPrefs()
+    const sender = event.sender
+
+    if (mode === 'background' || mode === 'guide') {
+      const native = findNative()
+      if (!native.path) {
+        return {
+          ok: false,
+          error: 'Background and Guide need the native Rust client (wispx-windows.exe), which is not included in this build.'
+        }
+      }
+      const brain = await ensureBrain(prefs)
+      if (!brain.ok) return { ok: false, error: brain.error }
+      if (activeRun) return { ok: false, error: 'Wispx is already working on a task' }
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+      const cwd = app.getPath('userData')
+      mkdirSync(cwd, { recursive: true })
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn(
+          native.path,
+          [
+            '--brain',
+            `ws://127.0.0.1:${brain.port}/v1/session`,
+            '--mode',
+            mode,
+            '--text',
+            text,
+            '--seconds',
+            '120'
+          ],
+          { cwd, env, windowsHide: true }
+        )
+      } catch (err) {
+        return { ok: false, error: `Could not start the native client: ${(err as Error).message}` }
+      }
+      activeRun = child
+      const maxLine = 4000
+      const wire = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
+        let buf = ''
+        stream.setEncoding('utf8')
+        stream.on('data', (chunk: string) => {
+          buf += chunk
+          let idx: number
+          while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx).replace(/\r$/, '').slice(0, maxLine)
+            buf = buf.slice(idx + 1)
+            if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line })
+          }
+          if (buf.length > maxLine) buf = buf.slice(-maxLine)
+        })
+        stream.on('end', () => {
+          if (buf.trim() && !sender.isDestroyed()) {
+            sender.send('wispx:run-event', { type: 'line', stream: name, line: buf.trim().slice(0, maxLine) })
+          }
+        })
+      }
+      wire(child.stdout, 'stdout')
+      wire(child.stderr, 'stderr')
+      child.on('error', (err) => {
+        if (activeRun === child) activeRun = null
+        if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: -1, error: err.message })
+      })
+      child.on('close', (code) => {
+        if (activeRun === child) activeRun = null
+        if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: code ?? -1 })
+      })
+      return { ok: true }
+    }
+
     const cli = findCli()
     if (!cli.path) {
       return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app or build the brain bundle.' }
@@ -353,15 +576,11 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
-    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
-    if (prefs.providerType === 'api') {
-      const key = decryptKey()
-      if (key) env[API_DEFAULTS[prefs.apiProvider].env] = key
-      else return { ok: false, error: 'No API key is saved. Add one in Settings.' }
-    }
+    const built = buildEnv(prefs)
+    if (built.error) return { ok: false, error: built.error }
+    const env = built.env
     const cwd = app.getPath('userData')
     mkdirSync(cwd, { recursive: true })
-    const sender = event.sender
     let child: ChildProcessWithoutNullStreams
     try {
       child = spawn(cli.path, args, { cwd, env, windowsHide: true })
@@ -581,5 +800,6 @@ if (!gotLock) {
     tray?.destroy()
     if (activeRun) activeRun.kill()
     if (activeSpeech) activeSpeech.kill()
+    stopBrain()
   })
 }
