@@ -72,9 +72,9 @@ MODELS = {
     "parakeet:v3": LocalModel(
         "parakeet-tdt-0.6b-v3-int8",
         "istupakov/parakeet-tdt-0.6b-v3-onnx",
-        "36f28a2de19134f6ff12d6fe9da639041b92ae7f",
+        "a332dd0b85e0d8c8486ef1b833aea3e89213d725",  # tag onnx-asr-v0.13 (the current main changed the files)
         {
-            "config.json": ("config.json", 131, "7bca5613d27a6afbd685bc7fed04a216e75370c5e62db1d14dbd97bbdc8b29cd"),
+            "config.json": ("config.json", 97, "666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466"),
             "vocab.txt": ("vocab.txt", 93939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
             "decoder_joint-model.int8.onnx": (
                 "decoder_joint-model.int8.onnx",
@@ -95,19 +95,19 @@ MODELS = {
     "canary:180m-flash": LocalModel(
         "canary-180m-flash-mix",
         "istupakov/canary-180m-flash-onnx",
-        "a9b578f6113a23995e1e75224ead44db1582e74b",
+        "070e2c8c86e10a1b67c7748ec08ea24965c96fbe",  # tag onnx-asr-v0.13 (the current main changed the files)
         {
-            "config.json": ("config.json", 193, "9aaa81c1b2c812b338e9ad4fbe008ce5e8f0dea54adcf7730b5409af0e494734"),
+            "config.json": ("config.json", 68, "f90ace8e35326dcd47c7330b230644fa0835083ed1e89e2f59aa08ba10d74f54"),
             "vocab.txt": ("vocab.txt", 53555, "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77"),
             "decoder-model.mix.onnx": (
                 "decoder-model.int8.onnx",
-                85218444,
-                "e606b2a5560c1d6f2438c81bca47788ba2a23fa084d2175bb3671d164dc80a2a",
+                85230868,
+                "ee46ef52e0c998483814808e6fac5e7bb004e1356aadd478b237fb15798fc5bd",
             ),
             "encoder-model.mix.onnx": (
                 "encoder-model.onnx",
-                497039619,
-                "412ba7a5e2c8c4b925ac3a3d7c2447e631c4d19c7908311a0709c3db36eb051f",
+                497185209,
+                "26bb3b5d51019dc52ab2896204e39544b1df38612c36a9f653db44380fa37bff",
             ),
         },
         "nemo-conformer-aed",

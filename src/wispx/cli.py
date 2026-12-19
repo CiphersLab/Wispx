@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TextIO
 
 from . import __version__
-from .config import Config, ConfigError, load_config, split_spec
+from .config import Config, ConfigError, load_config, set_user_config, split_spec
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
@@ -1400,6 +1400,30 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"],
     )
     speech.set_defaults(func=cmd_speech_model)
+    setup = sub.add_parser("setup", help="link OpenCode and optionally download the on-device voice model")
+    setup.add_argument("--yes", "-y", action="store_true", help="accept defaults without asking")
+    setup.add_argument("--provider", default=None, help="planner provider to save (default: opencode:)")
+    setup.add_argument("--decider", help="decider to save (default: local)")
+    setup.add_argument(
+        "--voice",
+        choices=["parakeet:v3", "whisper:small", "canary:180m-flash", "whisper:turbo", "none"],
+        default=None,
+        help="on-device voice model to install (default: ask)",
+    )
+    setup.add_argument("--skip-voice", action="store_true", help="do not offer or download a voice model")
+    setup.add_argument("--config", help="TOML config path (default: user config)")
+    setup.set_defaults(func=cmd_setup)
+    config = sub.add_parser("config", help="read or edit your user config")
+    csub = config.add_subparsers(dest="config_cmd", required=True)
+    cset = csub.add_parser("set", help="set a top-level config key")
+    cset.add_argument("key", choices=["provider", "decider", "stt", "stt_language"])
+    cset.add_argument("value")
+    cset.add_argument("--config", help="TOML config path (default: user config)")
+    cset.set_defaults(func=cmd_config)
+    cget = csub.add_parser("get", help="print one effective setting")
+    cget.add_argument("key", choices=["provider", "decider", "stt", "stt_language"])
+    cget.add_argument("--config", help="TOML config path (default: user config)")
+    cget.set_defaults(func=cmd_config)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
@@ -1707,11 +1731,152 @@ def cmd_speech_model(args):
             raise local_speech.LocalSpeechError(local_speech.UNSUPPORTED)
         if not runtime:
             raise local_speech.LocalSpeechError(local_speech.NO_RUNTIME)
+        if local_speech.installed(args.model):
+            print("ready", flush=True)
+            return 0
         local_speech.install(args.model, progress)
     except local_speech.LocalSpeechError as exc:
         print(f"error {exc}", flush=True)
         return 1
     print("ready", flush=True)
+    return 0
+
+
+def _setup_ask(prompt: str, default: str = "") -> str:
+    try:
+        answer = input(prompt).strip()
+    except EOFError:
+        return default
+    return answer or default
+
+
+def _setup_model_mb(spec: str) -> int:
+    from .audio import local_speech
+
+    return round(sum(size for _, size, _ in local_speech.MODELS[spec].files.values()) / 1_000_000)
+
+
+def cmd_setup(args) -> int:
+    """Link OpenCode as the planner and optionally download the on-device
+    speech model. Writes only user config (no keys); never installs Python
+    packages at runtime: the local-stt extra must already be present."""
+    from .audio import local_speech
+    from .config import USER_CONFIG
+    from .providers import opencode
+
+    path = Path(args.config).expanduser() if args.config else USER_CONFIG
+    if args.config and not Path(args.config).exists():
+        cfg = Config()
+    else:
+        cfg = load_config(args.config)
+    binary = opencode.find_opencode(cfg)
+    state = opencode.login_status(binary) if binary else None
+    if binary and state == "signed-in":
+        print(f"OpenCode CLI: signed in at {binary}")
+    elif binary:
+        print(f"OpenCode CLI: found at {binary}, not signed in. Run `opencode auth login`, then rerun setup.")
+    else:
+        print("OpenCode CLI: not found. Install OpenCode and run `opencode auth login`, then rerun setup.")
+
+    provider = args.provider
+    if provider is None:
+        if args.yes:
+            provider = "opencode:"
+        elif state == "signed-in":
+            answer = _setup_ask("Use OpenCode as the planner (no API key)? [Y/n] ", "Y").lower()
+            provider = "opencode:" if answer in ("y", "yes") else ""
+        else:
+            answer = _setup_ask("OpenCode is not signed in. Save it as the planner anyway? [y/N] ", "N").lower()
+            provider = "opencode:" if answer in ("y", "yes") else ""
+    changed = False
+    if provider:
+        decider = args.decider or "local"
+        set_user_config({"provider": provider, "decider": decider}, path)
+        print(f"Planner: {provider} (decider {decider}) saved in {path}")
+        changed = True
+    elif args.decider:
+        set_user_config({"decider": args.decider}, path)
+        print(f"Decider: {args.decider} saved in {path}")
+        changed = True
+
+    model = args.voice
+    if model is None and args.skip_voice:
+        model = "none"
+    if model is None:
+        specs = ["parakeet:v3", "whisper:small"]
+        if args.yes:
+            model = specs[0]
+        else:
+            print("\nVoice input (optional)")
+            print("OpenCode doesn't include speech-to-text. Wispx can use an on-device model:")
+            print("no API key, audio stays on this computer, works offline afterwards.")
+            for i, spec in enumerate(specs, 1):
+                note = "English + 24 European languages" if spec == "parakeet:v3" else "99 languages"
+                tag = " (recommended)" if i == 1 else ""
+                print(f"  {i}) {spec} — ~{_setup_model_mb(spec)} MB, {note}{tag}")
+            print("  3) Not now — add it later in Settings > Voice or rerun: wispx setup")
+            answer = _setup_ask("Choose [1/2/3] (default 1): ", "1").lower()
+            if answer in ("3", "n", "no", "none", "skip"):
+                model = "none"
+            elif answer in ("2", "whisper", "whisper:small"):
+                model = "whisper:small"
+            else:
+                model = specs[0]
+
+    if model and model != "none":
+        if model not in local_speech.MODELS:
+            raise SystemExit(f"unknown on-device speech model {model!r}")
+        if not local_speech.python_supported():
+            print(f"error: {local_speech.UNSUPPORTED}")
+            return 1
+        if not local_speech.runtime_available():
+            print(f"error: {local_speech.NO_RUNTIME}")
+            return 1
+        if not local_speech.installed(model):
+            print(f"\nDownloading on-device speech model {model} (~{_setup_model_mb(model)} MB)...", flush=True)
+            shown = -1
+
+            def progress(p: float) -> None:
+                nonlocal shown
+                pct = int(p * 100)
+                if pct >= shown + 5 or pct == 100:
+                    shown = pct
+                    print(f"  {pct}%", flush=True)
+
+            try:
+                local_speech.install(model, progress)
+            except local_speech.LocalSpeechError as exc:
+                print(f"error: {exc}")
+                print("Voice input was not enabled. Run `wispx setup` again later.")
+                return 1
+            print(f"Speech model ready: {model}", flush=True)
+        else:
+            print(f"Speech model already installed: {model}")
+        set_user_config({"stt": model}, path)
+        print(f"Voice input: {model} saved in {path}")
+        changed = True
+    else:
+        print("Voice input: skipped (you can add it later with `wispx setup`).")
+    if not changed:
+        print("Nothing changed.")
+    return 0
+
+
+def cmd_config(args) -> int:
+    if args.config_cmd == "set":
+        value = args.value
+        if args.key == "stt_language":
+            from .audio.stt import normalize_language
+
+            try:
+                value = normalize_language(value)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from None
+        path = set_user_config({args.key: value}, args.config)
+        print(f"{args.key} = {value} ({path})")
+        return 0
+    cfg = load_config(args.config)
+    print(getattr(cfg, args.key))
     return 0
 
 

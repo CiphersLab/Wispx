@@ -3,7 +3,7 @@ import icon from './assets/wispx-icon.png'
 import logoDark from './assets/wispx-logo-dark.png'
 
 type Mode = 'dry-run' | 'drive' | 'background' | 'guide'
-type View = 'main' | 'settings' | 'onboarding'
+type View = 'main' | 'settings' | 'onboarding' | 'voice'
 type ProviderType = 'demo' | 'opencode' | 'codex' | 'api' | 'local'
 type ApiProvider = 'openrouter' | 'openai' | 'anthropic' | 'gemini'
 
@@ -37,6 +37,21 @@ const API_PROVIDERS: { id: ApiProvider; label: string; model: string; placeholde
   { id: 'openai', label: 'OpenAI', model: 'gpt-6-luna', placeholder: 'gpt-6-luna' },
   { id: 'anthropic', label: 'Anthropic', model: 'claude-haiku-5-5', placeholder: 'claude-haiku-5-5' },
   { id: 'gemini', label: 'Gemini', model: 'gemini-3.1-flash-lite', placeholder: 'gemini-3.1-flash-lite' }
+]
+
+const VOICE_MODELS: { id: string; title: string; size: string; note: string }[] = [
+  {
+    id: 'parakeet:v3',
+    title: 'Parakeet v3',
+    size: '~670 MB',
+    note: 'English plus 24 European languages. Recommended, no key needed.'
+  },
+  {
+    id: 'whisper:small',
+    title: 'Whisper small',
+    size: '~250 MB',
+    note: '99 languages, smaller download. No key needed.'
+  }
 ]
 
 function GearIcon() {
@@ -111,6 +126,10 @@ export default function App() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [savedFlash, setSavedFlash] = useState(false)
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [voiceSpec, setVoiceSpec] = useState('')
+  const [voiceProgress, setVoiceProgress] = useState(0)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
 
   const applyState = useCallback((next: AppInfo) => {
     setState(next)
@@ -240,13 +259,53 @@ export default function App() {
       const next = await window.wispx?.savePrefs({ providerType: 'opencode', model })
       if (next) {
         setState(next)
-        setView('main')
-        setNotice('OpenCode is connected. Try a dry run first.')
+        setVoiceError(null)
+        setVoiceBusy(false)
+        setVoiceProgress(0)
+        setView('voice')
       }
     } catch (err) {
       setFormError((err as Error).message)
     }
   }, [model])
+
+  const skipVoice = useCallback(() => {
+    setVoiceBusy(false)
+    setVoiceError(null)
+    setView('main')
+    setNotice('OpenCode is connected. Try a dry run first. You can add voice later in Settings.')
+  }, [])
+
+  const installVoice = useCallback(async (spec: string) => {
+    setVoiceError(null)
+    setVoiceSpec(spec)
+    setVoiceBusy(true)
+    setVoiceProgress(0)
+    const off = window.wispx?.onSpeechEvent((event) => {
+      if (event.type === 'progress' && typeof event.value === 'number') {
+        setVoiceProgress(Math.max(0, Math.min(1, event.value)))
+      }
+    })
+    try {
+      const res = await window.wispx?.speechInstall(spec)
+      off?.()
+      if (!res || !res.ok) throw new Error(res?.error || 'Could not download the speech model')
+      setVoiceBusy(false)
+      setVoiceProgress(1)
+      setView('main')
+      setNotice('OpenCode is connected and on-device voice input is ready. Try a dry run first.')
+    } catch (err) {
+      off?.()
+      setVoiceBusy(false)
+      setVoiceError(
+        (err as Error).message.replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, '')
+      )
+    }
+  }, [])
+
+  const cancelVoice = useCallback(async () => {
+    await window.wispx?.speechCancel()
+  }, [])
 
   const chooseApiProvider = (id: ApiProvider) => {
     setApiProvider(id)
@@ -346,6 +405,60 @@ export default function App() {
 
           {formError && <div className="banner error">{formError}</div>}
           <p className="fineprint">You can change this later in Settings. Wispx always starts with Dry run, which never clicks or types.</p>
+        </main>
+      ) : view === 'voice' ? (
+        <main className="content onboarding">
+          <div className="welcome">
+            <div className="orb-wrap small">
+              <span className="orb-halo" />
+              <img src={icon} alt="" className="orb" draggable={false} />
+            </div>
+            <div>
+              <h1>Enable voice input?</h1>
+              <p>
+                OpenCode doesn't include speech-to-text. Download an on-device model &mdash; no API key, audio stays on
+                this PC and works offline afterwards.
+              </p>
+            </div>
+          </div>
+
+          {voiceBusy ? (
+            <div className="option-card">
+              <div className="option-head">
+                <strong>Downloading {voiceSpec}&hellip;</strong>
+                <span className="tag ready">{Math.round(voiceProgress * 100)}%</span>
+              </div>
+              <div className="progress-track" aria-hidden="true">
+                <div className="progress-fill" style={{ width: `${Math.round(voiceProgress * 100)}%` }} />
+              </div>
+              <p>Needs internet once. Keep this window open or cancel and try later.</p>
+              <button type="button" className="btn ghost full" onClick={cancelVoice}>
+                Cancel download
+              </button>
+            </div>
+          ) : (
+            <>
+              {VOICE_MODELS.map((m) => (
+                <button key={m.id} type="button" className="option-card" onClick={() => void installVoice(m.id)}>
+                  <div className="option-head">
+                    <strong>{m.title}</strong>
+                    <span className="tag ready">{m.size}</span>
+                  </div>
+                  <p>{m.note}</p>
+                </button>
+              ))}
+              <button type="button" className="option-card" onClick={skipVoice}>
+                <div className="option-head">
+                  <strong>Not now</strong>
+                  <span className="tag planned">type for now</span>
+                </div>
+                <p>You can download a voice model later in Settings. Typing and MCP tools work without it.</p>
+              </button>
+            </>
+          )}
+
+          {voiceError && <div className="banner error">{voiceError}</div>}
+          <p className="fineprint">Used for Wispx voice input with your OpenCode planner. No OpenAI key is needed.</p>
         </main>
       ) : view === 'settings' ? (
         <main className="content settings">
@@ -455,6 +568,23 @@ export default function App() {
           {providerType === 'demo' && (
             <div className="banner info">Demo uses a scripted offline model. It is perfect for trying Dry run without any key or network.</div>
           )}
+
+          <div className="field">
+            <span>Voice input (on-device)</span>
+            <button
+              type="button"
+              className="btn full"
+              onClick={() => {
+                setVoiceError(null)
+                setVoiceBusy(false)
+                setView('voice')
+              }}
+              disabled={saving}
+            >
+              {voiceBusy ? 'Downloading voice model…' : 'Set up on-device voice…'}
+            </button>
+            <small>Downloads a speech model once. No API key, audio stays on this computer.</small>
+          </div>
 
           <div className="banner info small">
             Claude models work with the Anthropic API key above. The Claude Code CLI subscription provider is planned; Anthropic's terms restrict routing plans through other apps.

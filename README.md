@@ -216,6 +216,29 @@ The `wispx` command is available when you install the Python brain from source
 (`pip install -e .`, see [Quick start](#quick-start)); the desktop app bundles its own
 copy for running tasks.
 
+### Step 6 — Optional: on-device voice input (no key)
+
+After **Connect OpenCode**, the desktop onboarding asks whether to download an on-device
+speech model — **Parakeet v3** (about 670 MB, English + 24 European languages) or
+**Whisper small** (about 250 MB, 99 languages) — or skip for now. Nothing is downloaded
+unless you choose it. Voice input then needs no OpenAI key and the audio stays on your
+computer; you can also set it up later from **Settings → Voice**.
+
+From a terminal, the same flow is:
+
+```bash
+wispx setup                 # asks before linking OpenCode and before downloading a voice model
+wispx setup --yes           # non-interactive: OpenCode planner + parakeet:v3
+wispx setup --skip-voice    # link OpenCode only
+wispx config set stt parakeet:v3   # switch the voice model later
+```
+
+`wispx setup` updates `~/.config/wispx/config.toml` (`provider = "opencode:"`,
+`decider = "local"` and, when chosen, `stt = "parakeet:v3"`), keeping your existing keys,
+comments and tables. On-device speech needs the `local-stt` extra (installed by
+`scripts/install.sh` on Python 3.12/3.13 and included in packaged desktop builds); no
+Python packages are installed at runtime.
+
 ### Optional: same free model from the command line
 
 ```bash

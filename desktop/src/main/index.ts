@@ -40,7 +40,10 @@ const API_DEFAULTS: Record<ApiProvider, { model: string; env: string; label: str
 let popover: BrowserWindow | null = null
 let tray: Tray | null = null
 let activeRun: ChildProcessWithoutNullStreams | null = null
+let activeSpeech: ChildProcessWithoutNullStreams | null = null
 let prefsCache: StoredPrefs | null = null
+
+const SPEECH_MODELS = ['parakeet:v3', 'whisper:small', 'canary:180m-flash', 'whisper:turbo']
 
 function resourcePath(name: string): string {
   return app.isPackaged
@@ -407,6 +410,99 @@ function registerIpc(): void {
     }
     return true
   })
+
+  ipcMain.handle('wispx:speech-install', (event, rawModel: unknown) => {
+    const model = typeof rawModel === 'string' ? rawModel : ''
+    if (!SPEECH_MODELS.includes(model)) throw new Error('Unknown speech model')
+    if (activeSpeech) throw new Error('A speech model download is already running')
+    const cli = findCli()
+    if (!cli.path) return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app.' }
+    const cliPath = cli.path
+    const sender = event.sender
+    const cwd = app.getPath('userData')
+    mkdirSync(cwd, { recursive: true })
+    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn(cliPath, ['speech-model', 'install', model], { cwd, env, windowsHide: true })
+      } catch (err) {
+        resolve({ ok: false, error: `Could not start the speech model download: ${(err as Error).message}` })
+        return
+      }
+      activeSpeech = child
+      let errorLine = ''
+      const wire = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
+        let buf = ''
+        stream.setEncoding('utf8')
+        stream.on('data', (chunk: string) => {
+          buf += chunk
+          let idx: number
+          while ((idx = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, idx).replace(/\r$/, '').trim()
+            buf = buf.slice(idx + 1)
+            if (!line) continue
+            if (line.startsWith('progress ')) {
+              const value = Number.parseFloat(line.slice('progress '.length))
+              if (!sender.isDestroyed()) {
+                sender.send('wispx:speech-event', { type: 'progress', value: Number.isFinite(value) ? value : 0 })
+              }
+            } else {
+              if (line.startsWith('error ')) errorLine = line.slice('error '.length)
+              if (!sender.isDestroyed()) sender.send('wispx:speech-event', { type: 'line', stream: name, line })
+            }
+          }
+        })
+      }
+      wire(child.stdout, 'stdout')
+      wire(child.stderr, 'stderr')
+      child.on('error', (err) => {
+        activeSpeech = null
+        resolve({ ok: false, error: err.message })
+      })
+      child.on('close', (code) => {
+        activeSpeech = null
+        if (code !== 0) {
+          resolve({ ok: false, error: errorLine || 'Could not download the speech model' })
+          return
+        }
+        // Save the choice so wispx run / serve / MCP use the on-device model.
+        let save: ChildProcessWithoutNullStreams
+        try {
+          save = spawn(cliPath, ['config', 'set', 'stt', model], { cwd, env, windowsHide: true })
+        } catch (err) {
+          resolve({ ok: false, error: `Speech model downloaded but could not be saved: ${(err as Error).message}` })
+          return
+        }
+        let saveErr = ''
+        save.stderr.setEncoding('utf8')
+        save.stderr.on('data', (chunk: string) => {
+          saveErr += chunk
+        })
+        save.on('error', (err) =>
+          resolve({ ok: false, error: `Speech model downloaded but could not be saved: ${err.message}` })
+        )
+        save.on('close', (saveCode) =>
+          resolve(
+            saveCode === 0
+              ? { ok: true }
+              : { ok: false, error: saveErr.trim() || 'Speech model downloaded but could not be saved' }
+          )
+        )
+      })
+    })
+  })
+
+  ipcMain.handle('wispx:speech-cancel', () => {
+    if (activeSpeech) {
+      try {
+        activeSpeech.kill()
+      } catch {
+        /* already gone */
+      }
+    }
+    return true
+  })
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -427,5 +523,6 @@ if (!gotLock) {
     globalShortcut.unregisterAll()
     tray?.destroy()
     if (activeRun) activeRun.kill()
+    if (activeSpeech) activeSpeech.kill()
   })
 }

@@ -13,10 +13,13 @@ works without the key touching disk.
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 import os
+import re
 import sys
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -62,8 +65,9 @@ WISPX_ENVS = {
 }
 
 CWD_CONFIG = Path("wispx.toml")
+USER_CONFIG = Path.home() / ".config" / "wispx" / "config.toml"
 CONFIG_PATHS = [
-    Path.home() / ".config" / "wispx" / "config.toml",
+    USER_CONFIG,
     CWD_CONFIG,
 ]
 # A config file in the working directory can ride along with a cloned repo.
@@ -521,6 +525,64 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         )
     cfg.stt_early = early
     return cfg
+
+
+_TOP_KEY = re.compile(r"^(\s*)([A-Za-z0-9_-]+)(\s*)=\s*(.*)$")
+
+
+def _toml_value(value: Any) -> str:
+    """Render a simple TOML scalar (used for top-level keys written by setup)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        # JSON string escapes (\" \\ \n \uXXXX) are valid TOML basic-string escapes.
+        return json.dumps(value, ensure_ascii=False)
+    raise TypeError(f"cannot write {type(value).__name__} to the config")
+
+
+def set_user_config(updates: Mapping[str, Any], path: str | Path | None = None) -> Path:
+    """Merge top-level keys into the user config, keeping comments, other keys
+    and tables. Refuses to write over a file that is not valid TOML."""
+    target = Path(path).expanduser() if path is not None else USER_CONFIG
+    try:
+        raw = target.read_bytes().decode("utf-8-sig")
+    except FileNotFoundError:
+        raw = ""
+    except OSError as exc:
+        raise ConfigError(f"cannot read config {target}: {exc.strerror or exc}") from exc
+    if raw.strip():
+        try:
+            tomllib.loads(raw)
+        except ValueError as exc:
+            raise ConfigError(f"cannot read config {target}: {exc}") from exc
+
+    lines = raw.splitlines()
+    first_table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+    pending = dict(updates)
+    for i in range(first_table):
+        match = _TOP_KEY.match(lines[i])
+        if match and match.group(2) in pending:
+            key = match.group(2)
+            lines[i] = f"{match.group(1)}{key} = {_toml_value(pending.pop(key))}"
+    additions = [f"{key} = {_toml_value(value)}" for key, value in pending.items()]
+    if additions:
+        insert_at = first_table
+        if insert_at > 0 and lines[insert_at - 1].strip():
+            additions.append("")
+        lines[insert_at:insert_at] = additions
+    text = "\n".join(lines).rstrip("\n") + "\n" if lines else ""
+    try:
+        tomllib.loads(text)
+    except ValueError as exc:  # should not happen: existing parsed and new values are scalars
+        raise ConfigError(f"cannot write config {target}: {exc}") from exc
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise ConfigError(f"cannot write config {target}: {exc.strerror or exc}") from exc
+    return target
 
 
 def split_spec(spec: str) -> tuple[str, str]:

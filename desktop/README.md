@@ -46,10 +46,13 @@ The installer bundles a standalone brain executable built with PyInstaller (on W
 
 ```bash
 # from the repo root, with .venv active
-pip install pyinstaller==6.22.3
+pip install -e ".[local-stt]" pyinstaller==6.22.3
 python -m PyInstaller --noconfirm --clean --onefile --name wispx \
   --distpath desktop/brain \
-  --collect-submodules wispx scripts/bundle_entry.py
+  --collect-submodules wispx \
+  --collect-all onnx_asr \
+  --collect-all onnxruntime \
+  scripts/bundle_entry.py
 ```
 
 `desktop/brain/` is generated and gitignored. GitHub Actions does this on every OS in
@@ -103,6 +106,10 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
 - Provider choices include **free OpenCode models** (`-free` model names), **Codex** on
   Windows/macOS/Linux (Windows uses trusted `.exe`/`.cmd` shims), API keys encrypted in the
   OS credential store, or local models.
+- After **Connect OpenCode**, onboarding offers an optional on-device voice model
+  (Parakeet v3 or Whisper small; no key, audio stays local), downloads it with live
+  progress, and saves `stt` in the user config. Settings has a **Voice input** entry to
+  add or change it later.
 - Voice capture and the companion overlay are not in this shell yet; the frozen Swift
   reference lives in `../app/`.
 

@@ -40,6 +40,18 @@ export interface RunEvent {
   error?: string
 }
 
+export interface SpeechEvent {
+  type: 'progress' | 'line'
+  value?: number
+  stream?: 'stdout' | 'stderr'
+  line?: string
+}
+
+export interface SpeechResult {
+  ok: boolean
+  error?: string
+}
+
 const api = {
   info: (): Promise<AppInfo> => ipcRenderer.invoke('wispx:app-info'),
   getState: (): Promise<AppInfo> => ipcRenderer.invoke('wispx:get-state'),
@@ -50,6 +62,13 @@ const api = {
     const listener = (_ipc: Electron.IpcRendererEvent, event: RunEvent) => callback(event)
     ipcRenderer.on('wispx:run-event', listener)
     return () => ipcRenderer.removeListener('wispx:run-event', listener)
+  },
+  speechInstall: (model: string): Promise<SpeechResult> => ipcRenderer.invoke('wispx:speech-install', model),
+  speechCancel: (): Promise<boolean> => ipcRenderer.invoke('wispx:speech-cancel'),
+  onSpeechEvent: (callback: (event: SpeechEvent) => void): (() => void) => {
+    const listener = (_ipc: Electron.IpcRendererEvent, event: SpeechEvent) => callback(event)
+    ipcRenderer.on('wispx:speech-event', listener)
+    return () => ipcRenderer.removeListener('wispx:speech-event', listener)
   },
   hide: (): void => ipcRenderer.send('wispx:hide'),
   openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('wispx:open-external', url)

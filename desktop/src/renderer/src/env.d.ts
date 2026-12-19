@@ -29,6 +29,13 @@ interface WispxRunEvent {
   error?: string
 }
 
+interface WispxSpeechEvent {
+  type: 'progress' | 'line'
+  value?: number
+  stream?: 'stdout' | 'stderr'
+  line?: string
+}
+
 interface WispxBridge {
   info(): Promise<WispxAppInfo>
   getState(): Promise<WispxAppInfo>
@@ -46,6 +53,9 @@ interface WispxBridge {
   }): Promise<{ ok: boolean; error?: string }>
   cancelRun(): Promise<boolean>
   onRunEvent(callback: (event: WispxRunEvent) => void): () => void
+  speechInstall(model: string): Promise<{ ok: boolean; error?: string }>
+  speechCancel(): Promise<boolean>
+  onSpeechEvent(callback: (event: WispxSpeechEvent) => void): () => void
   hide(): void
   openExternal(url: string): Promise<boolean>
 }
