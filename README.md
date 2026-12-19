@@ -257,6 +257,8 @@ wispx run --dry-run --decider local \
 | Model error / model not found | Run `opencode models` again and pick a current name ending in `-free` (free models change). |
 | Task runs but nothing happens in Dry run | Expected — Dry run never clicks. Use **Drive** after confirming. |
 | OpenCode window/URL error | Update OpenCode to the latest version (`opencode upgrade`). Tested with v2.0.27 and model `opencode-go/deepseek-v4.1-flash-fast`; `-free` variants use the same provider path. |
+| Voice says `needs-runtime` | Install the `local-stt` extra (`pip install -e ".[local-stt]"` in a source checkout on Python 3.12/3.13), or use a packaged desktop build (it bundles the runtime). |
+| On-device model download fails | Check the internet connection and rerun `wispx setup` or `wispx speech-model install parakeet:v3`; partial downloads are removed automatically. |
 
 ## Features
 
@@ -333,6 +335,9 @@ pip install -e ".[dev]"
 
 wispx doctor                    # permissions, keys, local servers, CLI plans
 ```
+
+Using OpenCode? `wispx setup` links it (no API key) and offers to download the on-device
+voice model (see [Step 6](#step-6--optional-on-device-voice-input-no-key)).
 
 Try the offline demo (no key, no network):
 
@@ -554,6 +559,9 @@ What works today:
   Electron `safeStorage` (OS credential storage) in the main process and only passed to
   the bundled brain as an environment variable; they are never shown again or written to
   logs. Provider and model preferences live in the app's user-data folder.
+- After **Connect OpenCode**, onboarding offers an optional on-device voice model
+  (Parakeet v3 or Whisper small; downloads with live progress and saves `stt` in the user
+  config). Voice input then needs no OpenAI key and audio stays on the computer.
 - A tray app with frameless popover, single-instance lock, global shortcut
   (`Ctrl+Shift+Space`, or `Cmd+Shift+Space` on macOS) and a branded UI.
 - Real task runs: the main process starts the bundled standalone Python brain
@@ -598,7 +606,8 @@ Use a multilingual model (not `.en`) for languages other than English, and `-l a
 (server default is English). Another port:
 `WISPX_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:PORT/v1`.
 
-On-device speech models installed by `wispx speech-model install <model>`:
+On-device speech models installed by `wispx speech-model install <model>` (or by
+`wispx setup` / desktop onboarding, which offer Parakeet v3 and Whisper small):
 
 | Model | Download | Notes |
 | --- | --- | --- |
@@ -610,6 +619,7 @@ On-device speech models installed by `wispx speech-model install <model>`:
 ```bash
 wispx speech-model install parakeet:v3
 wispx serve --stt parakeet:v3
+wispx config set stt parakeet:v3   # make it the default voice model
 wispx speech-model remove parakeet:v3
 ```
 
@@ -931,6 +941,11 @@ cargo test --manifest-path clients/Cargo.toml --locked
 **Do I need an API key?** Not to try it: `fake:demo` runs offline, local models need no
 key, and `opencode:` uses your existing OpenCode login. For real API work, OpenRouter is
 one key for most models; OpenAI, Anthropic and Gemini keys work directly.
+
+**Do I need an OpenAI key for voice input?** No. `wispx setup` (and the desktop
+onboarding) offers an on-device speech model — Parakeet v3 or Whisper small — with no key;
+the audio stays on your computer. The default `openai:gpt-4o-mini-transcribe` voice
+backend is only one option and can be changed with `wispx config set stt ...`.
 
 **Where do keys go?** The CLI reads them from environment variables. They are never
 written to config files; provider errors that echo a key are scrubbed before display.

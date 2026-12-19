@@ -121,4 +121,6 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
 | `wispx:run` | Start a task (`text`, `mode`, `confirmLive`); validates and spawns the bundled brain |
 | `wispx:run-event` | Streamed `line` and `exit` events back to the renderer |
 | `wispx:cancel-run` | Stop the active task process |
+| `wispx:speech-install` | Download an on-device speech model (`parakeet:v3` or `whisper:small`), stream `line`/`progress` events on `wispx:speech-event`, then save `stt` in the user config |
+| `wispx:speech-cancel` | Stop the active speech model download |
 | `wispx:app-info`, `wispx:hide`, `wispx:open-external` | App metadata, hide popover, open https links |
