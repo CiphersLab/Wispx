@@ -36,6 +36,12 @@ interface WispxSpeechEvent {
   line?: string
 }
 
+interface WispxOpenCodeModels {
+  ok: boolean
+  models: { id: string; free: boolean }[]
+  error?: string
+}
+
 interface WispxBridge {
   info(): Promise<WispxAppInfo>
   getState(): Promise<WispxAppInfo>
@@ -56,6 +62,7 @@ interface WispxBridge {
   speechInstall(model: string): Promise<{ ok: boolean; error?: string }>
   speechCancel(): Promise<boolean>
   onSpeechEvent(callback: (event: WispxSpeechEvent) => void): () => void
+  opencodeModels(): Promise<WispxOpenCodeModels>
   hide(): void
   openExternal(url: string): Promise<boolean>
 }

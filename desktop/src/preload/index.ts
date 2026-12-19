@@ -52,6 +52,17 @@ export interface SpeechResult {
   error?: string
 }
 
+export interface OpenCodeModel {
+  id: string
+  free: boolean
+}
+
+export interface OpenCodeModelsResult {
+  ok: boolean
+  models: OpenCodeModel[]
+  error?: string
+}
+
 const api = {
   info: (): Promise<AppInfo> => ipcRenderer.invoke('wispx:app-info'),
   getState: (): Promise<AppInfo> => ipcRenderer.invoke('wispx:get-state'),
@@ -65,6 +76,7 @@ const api = {
   },
   speechInstall: (model: string): Promise<SpeechResult> => ipcRenderer.invoke('wispx:speech-install', model),
   speechCancel: (): Promise<boolean> => ipcRenderer.invoke('wispx:speech-cancel'),
+  opencodeModels: (): Promise<OpenCodeModelsResult> => ipcRenderer.invoke('wispx:opencode-models'),
   onSpeechEvent: (callback: (event: SpeechEvent) => void): (() => void) => {
     const listener = (_ipc: Electron.IpcRendererEvent, event: SpeechEvent) => callback(event)
     ipcRenderer.on('wispx:speech-event', listener)

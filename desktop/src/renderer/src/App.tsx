@@ -54,6 +54,78 @@ const VOICE_MODELS: { id: string; title: string; size: string; note: string }[] 
   }
 ]
 
+interface OpenCodeModel {
+  id: string
+  free: boolean
+}
+
+function OpenCodeModelField(props: {
+  value: string
+  onChange: (value: string) => void
+  models: OpenCodeModel[]
+  busy: boolean
+  error: string | null
+  onRetry: () => void
+}) {
+  const { value, onChange, models, busy, error, onRetry } = props
+  const free = models.filter((m) => m.free)
+  const other = models.filter((m) => !m.free)
+  const known = models.some((m) => m.id === value)
+  let note: string
+  if (error) {
+    note = ''
+  } else if (models.length) {
+    note = `${models.length} models available to your OpenCode login (${free.length} free), from \`opencode models\`.`
+  } else if (busy) {
+    note = 'Loading models available to your OpenCode login…'
+  } else {
+    note = 'Leave it on OpenCode default, or retry after signing in with `opencode auth login`.'
+  }
+  return (
+    <label className="field">
+      <span>OpenCode model</span>
+      <select
+        className="field-input select-input"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={busy}
+        aria-label="OpenCode model"
+      >
+        <option value="">{busy ? 'Loading models…' : 'OpenCode default (from your login)'}</option>
+        {value && !known ? <option value={value}>{value}</option> : null}
+        {free.length > 0 && (
+          <optgroup label={`Free models (${free.length})`}>
+            {free.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {other.length > 0 && (
+          <optgroup label={`Available on your OpenCode plan (${other.length})`}>
+            {other.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {error ? (
+        <small>
+          Could not load OpenCode models: {error}{' '}
+          <button type="button" className="link-button" onClick={onRetry}>
+            Retry
+          </button>
+        </small>
+      ) : (
+        <small>{note}</small>
+      )}
+    </label>
+  )
+}
+
 function GearIcon() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -130,6 +202,9 @@ export default function App() {
   const [voiceSpec, setVoiceSpec] = useState('')
   const [voiceProgress, setVoiceProgress] = useState(0)
   const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [ocModels, setOcModels] = useState<OpenCodeModel[]>([])
+  const [ocModelsBusy, setOcModelsBusy] = useState(false)
+  const [ocModelsError, setOcModelsError] = useState<string | null>(null)
 
   const applyState = useCallback((next: AppInfo) => {
     setState(next)
@@ -155,6 +230,32 @@ export default function App() {
       off?.()
     }
   }, [applyState])
+
+  const loadOpencodeModels = useCallback(async () => {
+    setOcModelsBusy(true)
+    setOcModelsError(null)
+    try {
+      const res = await window.wispx?.opencodeModels()
+      if (!res) throw new Error('OpenCode models are not available in this build')
+      if (res.ok) {
+        setOcModels(res.models)
+      } else {
+        setOcModels([])
+        setOcModelsError(res.error || 'Could not load OpenCode models')
+      }
+    } catch (err) {
+      setOcModels([])
+      setOcModelsError(
+        (err as Error).message.replace(/^Error invoking remote method '[^']+': /, '').replace(/^Error: /, '')
+      )
+    } finally {
+      setOcModelsBusy(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadOpencodeModels()
+  }, [loadOpencodeModels])
 
   useEffect(() => {
     if (view === 'main') inputRef.current?.focus()
@@ -374,15 +475,16 @@ export default function App() {
               <span className="tag ready">free models</span>
             </div>
             <p>
-              Uses the OpenCode CLI already signed in on this computer. Free models are available — look for names
-              ending in <code>-free</code>, e.g. <code>opencode/deepseek-v4.1-flash-free</code>.
+              Uses the OpenCode CLI already signed in on this computer. Pick any model available to your account, or
+              leave it on OpenCode's default.
             </p>
-            <input
-              className="field-input"
+            <OpenCodeModelField
               value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="opencode/deepseek-v4.1-flash-free (blank = OpenCode default)"
-              spellCheck={false}
+              onChange={setModel}
+              models={ocModels}
+              busy={ocModelsBusy}
+              error={ocModelsError}
+              onRetry={() => void loadOpencodeModels()}
             />
             <button className="btn full" onClick={quickOpencode}>
               Connect OpenCode
@@ -481,17 +583,14 @@ export default function App() {
           <p className="provider-note">{PROVIDER_OPTIONS.find((p) => p.id === providerType)?.note}</p>
 
           {providerType === 'opencode' && (
-            <label className="field">
-              <span>OpenCode model</span>
-              <input
-                className="field-input"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="opencode/deepseek-v4.1-flash-free (blank = OpenCode default)"
-                spellCheck={false}
-              />
-              <small>Free models: pick a name ending in -free from `opencode models`. Needs `opencode auth login` done once in a terminal.</small>
-            </label>
+            <OpenCodeModelField
+              value={model}
+              onChange={setModel}
+              models={ocModels}
+              busy={ocModelsBusy}
+              error={ocModelsError}
+              onRetry={() => void loadOpencodeModels()}
+            />
           )}
 
           {providerType === 'codex' && (

@@ -493,6 +493,63 @@ function registerIpc(): void {
     })
   })
 
+  ipcMain.handle('wispx:opencode-models', () => {
+    const cli = findCli()
+    if (!cli.path) {
+      return { ok: false, models: [], error: 'The Wispx brain executable was not found. Reinstall the app.' }
+    }
+    const cwd = app.getPath('userData')
+    mkdirSync(cwd, { recursive: true })
+    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    return new Promise<{ ok: boolean; models: { id: string; free: boolean }[]; error?: string }>((resolve) => {
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn(cli.path as string, ['models', '--provider', 'opencode', '--json'], {
+          cwd,
+          env,
+          windowsHide: true
+        })
+      } catch (err) {
+        resolve({ ok: false, models: [], error: (err as Error).message })
+        return
+      }
+      let out = ''
+      let settled = false
+      const finish = (result: { ok: boolean; models: { id: string; free: boolean }[]; error?: string }) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(result)
+      }
+      const timer = setTimeout(() => {
+        try {
+          child.kill()
+        } catch {
+          /* already gone */
+        }
+        finish({ ok: false, models: [], error: 'Timed out loading OpenCode models' })
+      }, 25000)
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        out += chunk
+      })
+      child.on('error', (err) => finish({ ok: false, models: [], error: err.message }))
+      child.on('close', () => {
+        try {
+          const data = JSON.parse(out) as { models?: unknown; error?: unknown }
+          const raw = Array.isArray(data.models) ? data.models : []
+          const models = raw
+            .filter((m): m is { id: string; free?: boolean } => Boolean(m) && typeof m === 'object' && typeof (m as { id?: unknown }).id === 'string')
+            .map((m) => ({ id: m.id, free: Boolean(m.free) }))
+          if (models.length) finish({ ok: true, models })
+          else finish({ ok: false, models: [], error: typeof data.error === 'string' ? data.error : 'No OpenCode models found' })
+        } catch {
+          finish({ ok: false, models: [], error: 'Could not read the OpenCode model list' })
+        }
+      })
+    })
+  })
+
   ipcMain.handle('wispx:speech-cancel', () => {
     if (activeSpeech) {
       try {

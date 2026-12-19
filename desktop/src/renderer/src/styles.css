@@ -939,3 +939,30 @@ button.option-card:hover {
   background: linear-gradient(135deg, var(--teal), var(--sky));
   transition: width 0.2s ease;
 }
+
+.select-input {
+  appearance: none;
+  padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 14px, calc(100% - 11px) 14px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.select-input option,
+.select-input optgroup {
+  background: #0b1220;
+  color: var(--text);
+}
+
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--sky);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

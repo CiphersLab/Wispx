@@ -180,6 +180,45 @@ def test_login_status_classifies_without_returning_output():
     assert opencode.login_status("/x/opencode", run=lambda argv: None) == "unknown"
 
 
+def test_list_models_keeps_only_plausible_ids():
+    noisy = SimpleNamespace(
+        returncode=0,
+        stdout=(
+            "\x1b[32mopencode-go/gemini-4-argon\x1b[0m\n"
+            "opencode/deepseek-v4.1-flash-free\n"
+            "opencode/deepseek-v4.1-flash-free\n"
+            "not a model id\n"
+            "user@example.com secret=abc\n"
+        ),
+        stderr="",
+    )
+    assert opencode.list_models("/x/opencode", run=lambda argv: noisy) == [
+        "opencode-go/gemini-4-argon",
+        "opencode/deepseek-v4.1-flash-free",
+    ]
+    assert opencode.list_models("/x/opencode", run=lambda argv: None) == []
+    failed = SimpleNamespace(returncode=1, stdout="opencode/a\n", stderr="")
+    assert opencode.list_models("/x/opencode", run=lambda argv: failed) == []
+
+
+def test_models_command_lists_opencode_models_as_json(monkeypatch, capsys):
+    from wispx import cli
+
+    monkeypatch.setattr(opencode, "find_opencode", lambda cfg: "/x/opencode")
+    monkeypatch.setattr(opencode, "list_models", lambda binary: ["opencode/a-free", "opencode-go/b"])
+    assert cli.main(["models", "--provider", "opencode", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["vendor"] == "opencode"
+    assert data["models"] == [
+        {"id": "opencode/a-free", "name": "opencode/a-free", "free": True},
+        {"id": "opencode-go/b", "name": "opencode-go/b", "free": False},
+    ]
+    monkeypatch.setattr(opencode, "list_models", lambda binary: [])
+    assert cli.main(["models", "--provider", "opencode", "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["models"] == [] and "No OpenCode models" in data["error"]
+
+
 # ----------------------------------------------------------------------- input
 def test_agent_config_and_prompt_lock_everything_down():
     system, prompt = opencode.build_prompt(

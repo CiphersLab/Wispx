@@ -1239,10 +1239,34 @@ def cmd_bench(args) -> int:
 
 # ---------------------------------------------------------------------- models
 def cmd_models(args) -> int:
-    """Public model list of OpenRouter or Vercel AI Gateway, no key sent."""
+    """Public model list of OpenRouter or Vercel AI Gateway, no key sent; or
+    the signed-in OpenCode account's available models from `opencode models`."""
     from . import catalog
 
     cfg = _config_from_args(args)
+    if args.catalog_vendor == "opencode":
+        from .providers import opencode
+
+        binary = opencode.find_opencode(cfg)
+        models = opencode.list_models(binary) if binary else []
+        error = None
+        if not binary:
+            error = "OpenCode CLI not found. Install OpenCode and run `opencode auth login`."
+        elif not models:
+            error = "No OpenCode models found. Run `opencode auth login`, then try again."
+        if args.json:
+            out = {"vendor": "opencode", "models": [{"id": m, "name": m, "free": m.endswith("-free")} for m in models]}
+            if error:
+                out["error"] = error
+            print(json.dumps(out, indent=1))
+            return 0 if models else 1
+        if error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        print(f"OpenCode models: {len(models)} (available to your OpenCode account)")
+        for model in models:
+            print(f"  {model:<48} {'free' if model.endswith('-free') else ''}")
+        return 0
     try:
         cat = catalog.load(args.catalog_vendor, cfg, refresh=args.refresh)
     except (catalog.CatalogError, ValueError) as exc:
@@ -1341,9 +1365,12 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--stt-language", metavar="CODE", help=STT_LANGUAGE_HELP)
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="list a provider's public models (OpenRouter, Vercel AI Gateway); no key is sent")
+    m = sub.add_parser(
+        "models",
+        help="list a provider's public models (OpenRouter, Vercel AI Gateway; no key sent), or your OpenCode models",
+    )
     m.add_argument("--config", help="TOML config path")
-    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel"])
+    m.add_argument("--provider", dest="catalog_vendor", required=True, choices=["openrouter", "vercel", "opencode"])
     m.add_argument("--vision", action="store_true", help="only models that take images")
     m.add_argument("--tools", action="store_true", help="only models that call tools")
     m.add_argument("--json", action="store_true", help="machine-readable output (for the app's model picker)")

@@ -180,8 +180,9 @@ opencode run -m opencode/deepseek-v4.1-flash-free "Reply with OK"
 
 1. Install Wispx for your OS from [Releases](https://github.com/CiphersLab/Wispx/releases/latest).
 2. Open Wispx and on the welcome screen choose **Use my OpenCode login**.
-3. Paste the free model name, e.g. `opencode/deepseek-v4.1-flash-free` (or leave it
-   blank to use OpenCode's default model), then click **Connect OpenCode**.
+3. Pick a model from the **OpenCode model** dropdown — it lists the models available to
+   your OpenCode login (from `opencode models`, free models grouped first), or leave it on
+   **OpenCode default** — then click **Connect OpenCode**.
 4. Ask a task such as `open the Downloads folder`. Wispx starts in **Dry run** and shows
    the planned commands in the task panel; nothing is clicked.
 5. When ready, select **Drive**, enter the task and confirm. Press **Esc twice** to stop.
@@ -231,6 +232,7 @@ wispx setup                 # asks before linking OpenCode and before downloadin
 wispx setup --yes           # non-interactive: OpenCode planner + parakeet:v3
 wispx setup --skip-voice    # link OpenCode only
 wispx config set stt parakeet:v3   # switch the voice model later
+wispx models --provider opencode   # list the models your OpenCode login can use
 ```
 
 `wispx setup` updates `~/.config/wispx/config.toml` (`provider = "opencode:"`,

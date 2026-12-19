@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -334,6 +335,33 @@ def login_status(opencode: str, run: Any = None) -> str:
     if "no " in text and ("auth" in text or "credential" in text or "account" in text):
         return "signed-out"
     return "unknown"
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+-]*(?:/[A-Za-z0-9._:@+-]+)+$")
+
+
+def list_models(opencode: str, run: Any = None) -> list[str]:
+    """Model ids `opencode models` reports for the signed-in account. Only
+    plausible `provider/model` ids are returned; raw output is never echoed."""
+    if run is None:
+
+        def run(argv: list[str]) -> subprocess.CompletedProcess | None:
+            env = child_env(opencode, os.environ)
+            return _run_status(_spawn_argv(argv[0], argv[1:]), timeout=20.0, env=env)
+
+    r = run([opencode, "models"])
+    if r is None or r.returncode != 0:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in (r.stdout or "").splitlines():
+        line = _ANSI.sub("", raw).strip()
+        if not _MODEL_ID.match(line) or line in seen:
+            continue
+        seen.add(line)
+        out.append(line)
+    return out
 
 
 # ------------------------------------------------------------------------ input
