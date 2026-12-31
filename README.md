@@ -159,8 +159,8 @@ The `desktop/README.md` explains the native build, packaging workflow and local 
 To publish installers, maintainers tag a version:
 
 ```bash
-git tag desktop-v0.1.0
-git push origin desktop-v0.1.0
+git tag desktop-v0.1.3
+git push origin desktop-v0.1.3
 ```
 
 or run **Actions → Desktop release → Run workflow** to build downloadable artifacts
