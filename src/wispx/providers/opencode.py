@@ -44,6 +44,7 @@ from typing import Any, AsyncIterator, Sequence
 from ..commands import model_space
 from ..redact import redact_provider_text
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .winshim import spawn_argv
 
 VERSION_TESTED = "2.0.27"
 AGENT_ID = "wispx-planner"
@@ -287,11 +288,9 @@ def _system_path() -> list[str]:
 
 
 def _spawn_argv(opencode: str, args: Sequence[str]) -> list[str]:
-    """On Windows a `.cmd`/`.bat` shim must go through cmd.exe; `.exe` runs directly."""
-    if _is_windows() and Path(opencode).suffix.lower() in {".cmd", ".bat"}:
-        comspec = os.environ.get("COMSPEC") or "cmd.exe"
-        return [comspec, "/d", "/s", "/c", "call", opencode, *args]
-    return [opencode, *args]
+    """On Windows a `.cmd`/`.bat` shim is resolved to the real program it starts
+    (so spaces in its folder and in the prompt survive); `.exe` runs directly."""
+    return spawn_argv(opencode, args)
 
 
 # ----------------------------------------------------------------------- status

@@ -50,6 +50,7 @@ from typing import Any, AsyncIterator, Callable, Sequence
 
 from .. import __version__
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .winshim import spawn_argv
 
 TOOL_NAME = "wispx_commands"
 MAX_LINES_PER_CALL = 24
@@ -147,11 +148,9 @@ def _candidate_names() -> list[str]:
 
 
 def _spawn_argv(codex: str, args: Sequence[str]) -> list[str]:
-    """On Windows a `.cmd`/`.bat` npm shim must go through cmd.exe."""
-    if _is_windows() and Path(codex).suffix.lower() in {".cmd", ".bat"}:
-        comspec = os.environ.get("COMSPEC") or "cmd.exe"
-        return [comspec, "/d", "/s", "/c", "call", codex, *args]
-    return [codex, *args]
+    """On Windows a `.cmd`/`.bat` npm shim is resolved to the real program it
+    starts; only an unrecognized shim goes through cmd.exe."""
+    return spawn_argv(codex, args)
 
 
 def _system_path() -> list[str]:

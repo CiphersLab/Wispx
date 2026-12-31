@@ -7,11 +7,19 @@ Windows, Linux and macOS.
 ## Layout
 
 ```
-src/main/index.ts       Electron main: tray, popover, shortcut, IPC, preferences,
-                        safeStorage API keys, runs the bundled brain via wispx run and
-                        the native Rust client against a local wispx serve brain
+src/main/index.ts       Electron main: tray, popover + full chat window, shortcut, IPC,
+                        preferences/theme/startup, safeStorage API keys, shared chat state,
+                        run control (pause/resume/stop/confirm), schedules + scheduler),
+                        routines/templates/share/community/designer bridges, runs the bundled
+                        brain via wispx run and the native Rust client against wispx serve
 src/preload/index.ts    contextBridge API exposed to the renderer
-src/renderer/           React + TypeScript UI (Vite)
+src/renderer/src/
+  views/chat|routines|settings|onboarding   React screens (Chat, Routines + Designer,
+                                            Templates, Schedules, Share, Settings, Onboarding)
+  state/                                    useWispx, useRunner, useRoutines, useDesigner
+  components/                               ui.tsx primitives, icons, OpenCode model field
+  styles/                                   tokens.css (dark/light variables), base, components, views
+scripts/capture-readme.mjs + screenshots-preload.cjs   README screenshot harness (npm run shots)
 resources/icon.png|ico  App / tray icons (generated from scripts/brand)
 native/                 Bundled native client binary (wispx-windows.exe / wispx-linux);
                         only .gitkeep is committed
@@ -31,7 +39,14 @@ npm install
 npm run dev          # development window
 npm run typecheck
 npm run build        # bundles main, preload and renderer into out/
+npm run shots        # renders README screenshots into ../assets (fixture data, after build)
 ```
+
+`npm run shots` runs `scripts/capture-readme.mjs` under Electron with
+`scripts/screenshots-preload.cjs` (a fixture `window.wispx` bridge). It captures the
+popover, full chat window, task designer, templates, community, schedules, share, dry-run,
+paused and dark/light views into `assets/wispx-app-*.png`. Add `--filter=<substring>` to
+re-capture a single shot.
 
 `npm install` downloads the Electron runtime. To only type-check/build the UI without the
 binary:
@@ -125,20 +140,29 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
   optional), or **API key / local model** in Settings.
 - API keys are encrypted with Electron `safeStorage` in the main process and passed to the
   brain as an environment variable for the run only; the renderer never receives them.
-- Runs the bundled brain via `wispx run` and streams plan/result lines into the task
-  panel; **Stop** cancels the process.
-- **Dry run** never posts input. **Drive** asks for an explicit confirmation before live
-  input.
-- **Background** and **Guide** start a local `wispx serve` brain on a free loopback port
-  (with the saved provider/decider/key environment) and launch the bundled native Rust
-  client against it: `wispx-windows.exe --brain ws://127.0.0.1:<port>/v1/session --mode
-  background|guide --text ... --seconds 120`. Output streams into the same task log;
-  changing settings restarts the brain. The modes are enabled only when the native binary
-  is present (Windows/Linux installers; disabled with an explanation otherwise). The
-  native Windows runner still refuses Drive, which stays on `wispx run`.
-- Provider choices include **free OpenCode models** (`-free` model names), **Codex** on
-  Windows/macOS/Linux (Windows uses trusted `.exe`/`.cmd` shims), API keys encrypted in the
-  OS credential store, or local models.
+- **Chat-first UI with two surfaces**: frameless tray popover (pin, open full window) and a
+  normal resizable chat window sharing `userData/chat.json` history and live run state from
+  main. User bubbles, assistant cards with status/summary/steps, ✓ Worked / ✗ Something
+  went wrong correction replies, `/run <name>`, and Clear chat in the full window.
+- **Run control**: **Drive** is the default (asks "Run live on your computer?" once);
+  **Dry run** only plans and says nothing was clicked or typed; **Background** and **Guide**
+  start a local `wispx serve` brain on a free loopback port and launch the bundled native
+  Rust client (`wispx-windows.exe --brain ws://127.0.0.1:<port>/v1/session --mode
+  background|guide --text ... --seconds 120`). **Pause/Resume** and **Stop** write
+  `pause`/`resume`/`stop` to the brain's stdin (`WISPX_STOP_ON_STDIN=1`); Stop falls back to
+  `taskkill /T /F` on the process tree after 2.5 s. Gate confirmations arrive as
+  `CONFIRM {json}` lines and show **Approve once / Skip** in the chat card.
+- **Routines tab**: Mine (list, run, schedule, share, delete, import), Templates (built-in
+  library with editable form), Community (GitHub-backed catalog), Scheduled (list, Run now,
+  edit, delete, new schedule), and **Create with AI** task designer (conversation + draft
+  with Test as demo / Save / Save & schedule / Run live). Routines, templates, sharing and
+  the designer are bridged to the brain CLI (`wispx routines … --json`, `wispx design --json`).
+- **Scheduler** in main: `userData/schedules.json`, 15 s tick + system resume + launch,
+  Once/Daily/Weekdays/Weekly, 1 h missed-run grace, skip when busy, unattended confirmation
+  policy (`WISPX_UNATTENDED=1`, `--no-confirm` only when the schedule allows it).
+- **Theme & startup**: System / Light / Dark with a title-bar toggle
+  (`nativeTheme.themeSource`, CSS variables in `styles/tokens.css`); start at login on by
+  default (`app.setLoginItemSettings`, Settings toggle).
 - After **Connect OpenCode**, onboarding offers an optional on-device voice model
   (Parakeet v3 or Whisper small; no key, audio stays local), downloads it with live
   progress, and saves `stt` in the user config. Settings has a **Voice input** entry to
@@ -150,10 +174,18 @@ Maintainers publish builds by pushing a `desktop-v*` tag or running
 
 | Channel | Purpose |
 | --- | --- |
-| `wispx:get-state` / `wispx:save-prefs` | Preferences (provider type/model, API provider, encrypted key) |
-| `wispx:run` | Start a task (`text`, `mode`, `confirmLive`): dry-run/drive spawn `wispx run`; background/guide start the local `wispx serve` brain and spawn the native Rust client |
-| `wispx:run-event` | Streamed `line` and `exit` events back to the renderer |
-| `wispx:cancel-run` | Stop the active task process |
+| `wispx:get-state` / `wispx:save-prefs` | Preferences (provider type/model, API provider, encrypted key, theme, start at login) |
+| `wispx:run` | Start a task (`text`, `mode`, `confirmLive`, optional `routine`): dry-run/drive spawn `wispx run`; background/guide start the local `wispx serve` brain and spawn the native Rust client |
+| `wispx:run-event` | Streamed `line` and `exit` events (also broadcast to every window) |
+| `wispx:cancel-run` | Stop: send `stop`, then kill the process tree if still running |
+| `wispx:set-paused` / `wispx:confirm` | Pause/resume the active brain, or answer a pending `CONFIRM` (approve/skip) |
+| `wispx:chat-get` / `onChat` / `wispx:chat-clear` | Shared chat state (`messages`, `running`, `stopping`, `paused`, `pendingConfirm`) |
+| `wispx:open-chat` / `wispx:get-pin` / `wispx:set-pin` / `onPin` | Full chat window and popover pin |
+| `wispx:set-theme` / `onTheme`, `wispx:set-startup` | Theme preference + resolved dark/light broadcast; start-at-login toggle |
+| `wispx:routines-*`, `wispx:templates`, `wispx:community-list` | Routines/templates/community via brain CLI (`wispx routines … --json`) or HTTPS fetch |
+| `wispx:share-save` / `wispx:share-open` | Native save/open dialogs for `.wispx.json` share files |
+| `wispx:schedules-list` / `save` / `remove` / `run-now` | Scheduler management in `userData/schedules.json` |
+| `wispx:design-send` / `designer-get` / `designer-save` | AI task designer via `wispx design --json`, conversation persisted in `userData/designer.json` |
 | `wispx:opencode-models` | List the models available to the signed-in OpenCode account (via `wispx models --provider opencode --json`) for the Settings/onboarding dropdown |
 | `wispx:speech-install` | Download an on-device speech model (`parakeet:v3` or `whisper:small`), stream `line`/`progress` events on `wispx:speech-event`, then save `stt` in the user config |
 | `wispx:speech-cancel` | Stop the active speech model download |

@@ -340,6 +340,78 @@ def test_nonzero_exit_reports_failure(tmp_path):
     assert "OPENCODE_CONFIG_CONTENT" in log["env_keys"]
 
 
+def test_windows_shim_in_folder_with_space_streams_prompt(tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("Windows .cmd shim")
+    install = tmp_path / "Author Software" / "v22.22.3"
+    install.mkdir(parents=True)
+    exe = make_stub(install)
+    provider = make_provider(exe)
+    prompt = 'open chrome & open "ali junaid" profile | 100% 中文'
+
+    async def run():
+        return [
+            str(d)
+            async for d in provider.stream([Message("system", "PLAN SYSTEM"), Message("user", prompt)])
+        ]
+
+    import asyncio
+
+    assert "".join(asyncio.run(run())) == 'click 1 1\ntype "hi"\n'
+    assert read_log(exe)["argv"][-1] == prompt
+
+
+def test_windows_nvm_proxy_shim_streams_prompt(tmp_path, monkeypatch):
+    if sys.platform != "win32":
+        pytest.skip("Windows nvm proxy shim")
+    from wispx.providers import winshim
+
+    root = tmp_path / "Author Software" / "nvm"
+    (root / ".shim").mkdir(parents=True)
+    (root / "proxy.exe").write_bytes(b"MZ-nvm-proxy")
+    shim = root / ".shim" / "opencode.exe"
+    shim.write_bytes(b"MZ-nvm-proxy")
+    install = root / "installs" / "v22.22.3"
+    install.mkdir(parents=True)
+    make_stub(install)
+    monkeypatch.setattr(winshim, "_nvm_preferred_versions", lambda _root: ("v22.22.3",))
+    provider = opencode.OpenCodeProvider(
+        "opencode-go/test-model", opencode_bin=str(shim), workdir=str(install / "work")
+    )
+    prompt = 'open chrome & open "ali junaid" profile | 100% 中文'
+
+    async def run():
+        return [str(d) async for d in provider.stream([Message("user", prompt)])]
+
+    import asyncio
+
+    assert "".join(asyncio.run(run())) == 'click 1 1\ntype "hi"\n'
+    assert read_log(install / "opencode.cmd")["argv"][-1] == prompt
+
+
+def test_windows_status_commands_through_shim_with_space(tmp_path):
+    if sys.platform != "win32":
+        pytest.skip("Windows .cmd shim")
+    folder = tmp_path / "Author Software" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "stub.py").write_text(
+        "import sys\n"
+        "if sys.argv[1] == 'models':\n"
+        "    print('opencode-go/deepseek-v4.1-flash')\n"
+        "elif sys.argv[1] == 'auth':\n"
+        "    print('No credentials found')\n",
+        encoding="utf-8",
+    )
+    exe = folder / "opencode.cmd"
+    exe.write_text(
+        "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"
+        f'"{sys.executable}" "%dp0%stub.py" %*\r\n',
+        encoding="utf-8",
+    )
+    assert opencode.list_models(str(exe)) == ["opencode-go/deepseek-v4.1-flash"]
+    assert opencode.login_status(str(exe)) == "signed-out"
+
+
 def test_missing_binary_reports_install_hint(tmp_path):
     provider = opencode.OpenCodeProvider("x/y", opencode_bin=None, workdir=str(tmp_path))
 

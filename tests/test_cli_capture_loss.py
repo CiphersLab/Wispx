@@ -70,7 +70,7 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     output = capsys.readouterr().out
     assert turns == [1]
     if when == "startup":
-        assert rc == 0 and "result: done" in output
+        assert rc == 0 and "result: dry run (nothing was clicked or typed)" in output
         assert any(e.kind == "mouse_down" for e in recorder.posted)
     else:
         assert rc == 1 and "screen capture failed" in output

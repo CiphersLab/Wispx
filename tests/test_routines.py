@@ -1,408 +1,293 @@
-"""A synthetic app drives real session jobs. No WebSocket, capture, input or model service."""
+"""Saved routines (`run <name>`), the routines CLI and the stdin stop channel."""
+
+from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
+from wispx import cli, providers
+from wispx.act import backend
+from wispx.act.quartz import DryRunBackend
+from wispx.capture import backends, displays
 from wispx.config import Config
-from wispx.decide.fake import FakeDecider
-from wispx.providers.fake import FakeProvider
-from wispx.server.session import HEADER, Session
-from wispx.telemetry import read_run
-from test_protocol_spec import client_says, envelope, errors, jpeg
-from test_routine_steps import BUTTON, FIELD, SEND, search, table
-
-
-class App:
-    def __init__(self, tmp_path):
-        self.events = []
-        self.sent = []
-        self.commands = []
-        self.approve = True
-        self.reply = {"ok": True}
-        self.after = None
-        self.blocked = asyncio.Event()
-        self.session = Session(
-            Config(
-                provider="fake",
-                decider="fake",
-                data_dir=str(tmp_path),
-                app_response_timeout_s=0.1,
-                log_sessions=True,
-                runs_dir=str(tmp_path / "logs"),
-                stt="fake:Run weekly report.",
-            ),
-            self,
-        )
-
-    async def receive(self, kind, **data):
-        await client_says(self.session, kind, self.sent, **data)
-
-    async def send(self, message):
-        event = json.loads(message)
-        self.events.append(event)
-        data = event["data"]
-        if event["type"] == "computer.commands":
-            cmd = data["cmds"][0]
-            self.commands.append(cmd)
-            if self.after:
-                self.after = self.after(self)
-            if self.reply is None:
-                self.blocked.set()
-                return
-            reply, self.reply = self.reply, {"ok": True}
-            await self.receive("computer.command.results", results=[dict(cmd_id=cmd["cmd_id"], at=0.5, **reply)])
-        elif event["type"] == "confirm.request":
-            if self.approve is None:
-                self.blocked.set()
-                return
-            await self.receive("confirm.reply", confirm_id=data["confirm_id"], approved=self.approve)
-
-    def frame(self, *elements):
-        seq = self.session.ring.seq + 1
-        # A post-Esc frame must be strictly later, even on a coarse Windows clock.
-        self.session.clock.t0_mono -= 0.05
-        self.session.media(HEADER.pack(1, 0.1, seq) + jpeg())
-        self.session.elements.put(table(*elements, seq=seq))
-
-    def data(self, kind):
-        return [e["data"] for e in self.events if e["type"] == kind]
-
-    @property
-    def lines(self):
-        return [c["line"] for c in self.commands]
-
-    async def register(self, plan=None, name="weekly report"):
-        plan = plan or search().candidate("done").payload()
-        await self.receive("routines.set", routines=[dict(name=name, plan=plan)])
-
-    async def ask(self, text="run weekly report", **kwargs):
-        await self.receive("input.text.append", text=text, **kwargs)
-        await asyncio.wait_for(self.session.job, timeout=4)
-        return self.data("task.updated")[-1]
-
-
-@asynccontextmanager
-async def app(tmp_path, monkeypatch, *, mode="dry-run", enabled=True):
-    def unexpected(*args):
-        pytest.fail("a clean replay must not construct a planner")
-
-    monkeypatch.setattr("wispx.server.session.get_provider", unexpected)
-    monkeypatch.setattr("wispx.server.session.get_decider", lambda *_: FakeDecider({"step_done": 1.0}))
-    client = App(tmp_path)
-    try:
-        await client.session.create(
-            dict(mode=mode, modes=[mode], target_app="FixtureApp", capabilities=["routines"] if enabled else [])
-        )
-        client.frame(FIELD, BUTTON, SEND)
-        yield client
-        for event in client.events:
-            assert not errors(event), errors(event)
-    finally:
-        await client.session.close()
-
-
-def test_save_then_replay_uses_the_current_elements_and_zero_planner_requests(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as first:
-            planner = FakeProvider(script=['type #1 "Jev"\npress #2\ndone "searched"\n'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            done = await first.ask("search for Jev")
-            assert len(planner.calls) == 1
-            assert any(e["type"] == "turn" for e in read_run(first.session.telemetry.path))
-            assert done["state"] == "done" and done["routine"] == search().candidate("done").payload()
-            assert first.data("session.created")[0]["routines"] is True
-
-        async with app(tmp_path, monkeypatch) as second:
-            await second.register(done["routine"])
-            second.frame(dict(FIELD, n=9), dict(BUTTON, n=7))
-            second.after = lambda client: client.frame(dict(BUTTON, n=8))
-            replay = await second.ask(" RUN   Weekly Report ")
-            assert replay["state"] == "done" and "routine" not in replay
-            assert second.lines == ['type #9 "Jev"', "press #8"]
-            assert [c["element"]["table"] for c in second.commands] == ["table2", "table3"]
-            assert all(c["mode"] == "dry-run" for c in second.commands)
-            assert len(second.data("computer.safety.finished")) == len(second.data("clock.report")) == 2
-            events = read_run(second.session.telemetry.path)
-            assert [e["type"] for e in events] == ["task_start", "run_done"]
-            assert events[-1]["turns"] == 0 and events[-1]["commands"] == 2
-            assert len(planner.calls) == 1
-
-    asyncio.run(run())
-
-
-def test_changed_label_hands_only_the_remaining_work_to_normal_planning(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            planner = FakeProvider(script=['press #5\ndone "found"\n'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            await client.register()
-            client.after = lambda app: app.frame(dict(BUTTON, n=5, title="Find"))
-            done = await client.ask()
-            assert done["state"] == "done" and "routine" not in done
-            assert client.lines == ['type #1 "Jev"', "press #5", 'done "found"']
-            assert len(planner.calls) == 1
-            prompt = planner.calls[0]["messages"][1].content
-            assert "search for Jev" in prompt and "1 of 2 actions already completed" in prompt
-            assert "Find" in prompt
-            assert "actions already completed" not in client.session.telemetry.path.read_text()
-
-    asyncio.run(run())
-
-
-def send_plan():
-    return dict(request="Send this", target="FixtureApp", steps=[dict(action="press", role="AXButton", label="Send")])
-
-
-@pytest.mark.parametrize("approved", [True, False])
-def test_confirm_each_send_and_never_replan_denial(tmp_path, monkeypatch, approved):
-    async def run():
-        async with app(tmp_path, monkeypatch, mode="background") as client:
-            await client.register(send_plan())
-            client.approve = approved
-            done = await client.ask()
-            assert len(client.data("confirm.request")) == 1
-            assert "Send" in client.data("confirm.request")[0]["summary"]
-            assert done["state"] == ("done" if approved else "stopped")
-            assert client.lines == (["press #3"] if approved else [])
-            if approved:
-                assert client.commands[0]["mode"] == "background"
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize("waiting", ["confirmation", "ack"])
-def test_escape_and_busy_during_replay(tmp_path, monkeypatch, waiting):
-    async def run():
-        async with app(tmp_path, monkeypatch, mode="background") as client:
-            if waiting == "confirmation":
-                client.approve = None
-            else:
-                client.reply = None
-            await client.register(send_plan())
-            await client.receive("input.text.append", text="run weekly report")
-            await asyncio.wait_for(client.blocked.wait(), 2)
-            with pytest.raises(ValueError, match="busy"):
-                await client.session.start("run weekly report", user=True)
-            await client.receive("computer.input.nack", scope="escape", cmd_ids=[], released=[])
-            assert client.session.job.cancelled() and not client.session.pending
-            assert client.data("task.updated")[-1]["state"] == "stopped"
-            assert client.lines == ([] if waiting == "confirmation" else ["press #3"])
-            client.approve, client.reply = True, {"ok": True}
-            client.frame(SEND)
-            assert (await client.ask())["state"] == "done"
-
-    asyncio.run(run())
-
-
-def test_missing_ack_is_not_a_reason_to_repeat_an_action(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            await client.register()
-            client.reply = {"ok": False, "error": "no acknowledgement"}
-            assert (await client.ask())["state"] == "stopped"
-            assert client.lines == ['type #1 "Jev"']
-
-    asyncio.run(run())
-
-
-def test_guide_target_capture_and_consent_remain_boundaries(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch, mode="guide") as client:
-            await client.register()
-            with pytest.raises(ValueError):
-                await client.ask()
-            client.session.modes.add("drive")
-            with pytest.raises(ValueError, match="consent"):
-                await client.session.start("run weekly report", mode="drive", user=True)
-            client.session.mode = "dry-run"
-            client.session.capture_mode = "screen"
-            with pytest.raises(ValueError):
-                await client.ask()
-            client.session.capture_mode = "app"
-            client.session.target_app = "Other"
-            with pytest.raises(ValueError):
-                await client.ask()
-            assert not client.commands
-
-    asyncio.run(run())
-
-
-def test_no_implicit_access_by_history_or_mcp_and_no_cross_session_catalog(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            await client.register()
-            planner = FakeProvider(script=['done "ordinary task"'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            assert "routine" not in await client.ask(replay=True)
-            await client.session.call("run_task", text="run weekly report", user=True)
-            await client.session.job
-            assert len(planner.calls) == 2 and all(line.startswith("done ") for line in client.lines)
-            await client.receive("routines.set", routines=[])
-            assert client.session.routines == {}
-        async with app(tmp_path, monkeypatch, enabled=False) as other:
-            assert not other.session.routines and "routines" not in other.data("session.created")[0]
-            with pytest.raises(ValueError):
-                await other.register()
-
-    asyncio.run(run())
-
-
-def test_bad_registration_is_atomic_and_no_client_can_upload_command_lines(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            await client.register()
-            good = dict(name="other", plan=send_plan())
-            with pytest.raises(ValueError):
-                await client.receive("routines.set", routines=[good, dict(good, name=" OTHER ")])
-            bad = dict(name="bad", plan=send_plan())
-            bad["plan"]["steps"][0]["line"] = "press #3"
-            assert errors(envelope("routines.set", {"routines": [bad]}))
-            with pytest.raises(ValueError):
-                await client.session.receive(json.dumps(envelope("routines.set", {"routines": [bad]})))
-            assert list(client.session.routines) == ["weekly report"]
-            assert not client.commands
-
-    asyncio.run(run())
-
-
-def test_spoken_request_resolves_a_new_name_and_empty_registration_removes_it(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            await client.register(name="old name")
-            await client.register()
-            assert list(client.session.routines) == ["weekly report"]
-            await client.session.listen(b"\x00\x30" * 24000)
-            await client.session.job
-            assert client.lines == ['type #1 "Jev"', "press #2"]
-            await client.receive("routines.set", routines=[])
-            assert not client.session.routines
-
-    asyncio.run(run())
-
-
-def test_stale_refusal_uses_the_new_frame_and_replans_instead_of_skipping(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            planner = FakeProvider(script=['done "checked the current screen"'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            await client.register()
-            client.reply = {"ok": False, "error": "stale_target"}
-            client.after = lambda app: app.frame(dict(BUTTON, n=5, title="Replacement"))
-            done = await client.ask()
-            assert done["state"] == "done" and len(planner.calls) == 1
-            assert client.lines == ['type #1 "Jev"', 'done "checked the current screen"']
-            prompt = planner.calls[0]["messages"][1].content
-            assert "0 of 2 actions already completed" in prompt and "Replacement" in prompt
-
-    asyncio.run(run())
-
-
-def test_privacy_stop_does_not_dispatch_or_replan(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            from types import SimpleNamespace
-
-            await client.register()
-            client.session.frame_guard = SimpleNamespace(tripped=True)
-            assert (await client.ask())["state"] == "stopped"
-            assert not client.commands
-
-    asyncio.run(run())
-
-
-def test_blocked_or_sensitive_tasks_do_not_offer_save(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch, mode="background") as client:
-            planner = FakeProvider(script=['press #3\ndone "sent"', 'type #1 "Jev"\ndone "entered"'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            client.approve = False
-            failed = await client.ask("Send this")
-            assert failed["state"] == "stopped" and "routine" not in failed
-            await client.receive("task.finish", task_id=failed["task_id"])
-            assert "routine" not in client.data("task.updated")[-1]
-            client.approve = True
-            client.frame(dict(FIELD, placeholder="Password"))
-            done = await client.ask("search for Jev")
-            assert done["state"] == "done" and "routine" not in done
-
-    asyncio.run(run())
-
-
-def test_explicit_run_never_plans_a_deleted_name_or_a_history_title(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            with pytest.raises(ValueError, match="unknown routine"):
-                await client.ask(routine_only=True)
-            await client.register()
-            with pytest.raises(ValueError, match="unknown routine"):
-                await client.ask("run weekly report.", routine_only=True)
-            with pytest.raises(ValueError, match="unknown routine"):
-                await client.ask(routine_only=True, replay=True)
-            assert (await client.ask(routine_only=True))["state"] == "done"
-            assert client.lines == ['type #1 "Jev"', "press #2"]
-
-    asyncio.run(run())
-
-
-def test_private_app_fixture_search_and_result_after_a_clean_approved_run(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch, mode="background") as client:
-            await client.register()
-            result = []
-
-            def fixture(app):
-                # An in-memory stand-in for FixtureApp's search field and button.
-                query = json.loads(app.lines[0].split(" ", 2)[2])
-                app.frame(dict(BUTTON, n=7, x=30), dict(FIELD, value=query))
-
-                def submit(app):
-                    assert app.lines[-1] == "press #7"
-                    result.append(f"Results for {query}")
-
-                return submit
-
-            client.after = fixture
-            done = await client.ask()
-            assert done["state"] == "done" and result == ["Results for Jev"]
-            assert len(client.data("computer.safety.finished")) == 2
-            assert not any(e["type"] == "turn" for e in read_run(client.session.telemetry.path))
-
-    asyncio.run(run())
-
-
-def test_coordinate_gestures_record_the_element_without_repeating_pixels(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            planner = FakeProvider(script=['click 95 13\nrightclick 95 14\ndone "finished"'])
-            monkeypatch.setattr("wispx.server.session.get_provider", lambda *_: planner)
-            done = await client.ask("Inspect the search menu")
-            assert done["routine"]["steps"] == [
-                dict(action="press", role="AXButton", label="Search"),
-                dict(action="plan", role="AXButton", label="Search"),
-            ]
-
-    asyncio.run(run())
-
-
-HELD = "frame held: focused password field has no bounds"
-
-
-def test_replay_resolves_its_first_step_on_a_frame_from_after_the_hold(tmp_path, monkeypatch):
-    async def run():
-        async with app(tmp_path, monkeypatch) as client:
-            await client.register()
-            state = dict(held=[], frontmost_app=None, pointer={"x": 1, "y": 1})
-            await client.receive("client.state", frames_held=HELD, frames_held_since=1.0, **state)
-            await client.receive("input.text.append", text="run weekly report")
-            await asyncio.sleep(0.3)
-            assert client.commands == []  # not resolved on the frame from before the hold
-            await client.receive("client.state", **state)
-            client.frame(dict(FIELD, n=9), dict(BUTTON, n=7))
-            client.after = lambda c: c.frame(dict(BUTTON, n=8))
-            await asyncio.wait_for(client.session.job, timeout=4)
-            assert client.lines == ['type #9 "Jev"', "press #8"]
-
-    asyncio.run(run())
+from wispx.routines import RoutineStore, RoutinesError, for_data_dir, routine_key
+from wispx.safety.killswitch import KillSwitch
+from wispx.types import DisplayGeometry
+
+# ----------------------------------------------------------------------- store
+def test_store_add_list_update_remove(tmp_path):
+    store = for_data_dir(tmp_path)
+    row = store.add("Check mail", "Open Mail and check new mail")
+    assert row == {"name": "Check mail", "task": "Open Mail and check new mail", "mode": "drive"}
+    assert store.list() == [row]
+    assert store.path.name == "routines.json"
+
+    # same name (case/spacing ignored) updates in place
+    store.add("  check   MAIL ", "Open Mail and read the unread messages", "dry-run")
+    assert store.list() == [
+        {"name": "Check mail", "task": "Open Mail and read the unread messages", "mode": "dry-run"}
+    ]
+    assert store.remove("check mail") == "Check mail"
+    assert store.list() == []
+    assert store.remove("check mail") is None
+
+
+def test_store_rejects_bad_input(tmp_path):
+    store = RoutineStore(tmp_path / "routines.json")
+    with pytest.raises(RoutinesError):
+        store.add("", "task")
+    with pytest.raises(RoutinesError):
+        store.add("ok", "")
+    with pytest.raises(RoutinesError):
+        store.add("ok", "two\nlines")
+    with pytest.raises(RoutinesError):
+        store.add("ok", "task", "background")
+    assert store.list() == []
+
+
+def test_match_only_run_plus_name(tmp_path):
+    store = for_data_dir(tmp_path)
+    store.add("check mail", "Open Mail and check new mail")
+    assert routine_key("  Check   Mail ") == "check mail"
+    assert store.match("run check mail")["task"] == "Open Mail and check new mail"
+    assert store.match("Run Check Mail.")["name"] == "check mail"
+    assert store.match("check mail") is None
+    assert store.match("run something else") is None
+    assert store.match("run ") is None
+
+
+# ------------------------------------------------------------------------- CLI
+def _config_file(tmp_path):
+    conf = tmp_path / "c.toml"
+    conf.write_text(f'data_dir = "{tmp_path.as_posix()}"\nruns_dir = "{(tmp_path / "runs").as_posix()}"\n', encoding="utf-8")
+    return conf
+
+
+def test_routines_cli_add_list_remove_json(tmp_path, capsys):
+    conf = _config_file(tmp_path)
+    base = ["routines", "--config", str(conf), "--json"]
+
+    assert cli.main([*base, "add", "check mail", "Open Mail and check new mail"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] and data["routines"][0]["name"] == "check mail"
+
+    assert cli.main([*base, "list"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [r["task"] for r in data["routines"]] == ["Open Mail and check new mail"]
+
+    assert cli.main([*base, "remove", "nope"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert not data["ok"] and "nope" in data["error"]
+
+    assert cli.main([*base, "remove", "check mail"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] and data["routines"] == []
+
+
+# ------------------------------------------------------------------ run <name>
+def test_run_by_routine_name_plans_the_saved_task(tmp_path, monkeypatch, capsys):
+    display = DisplayGeometry(1, 0, 0, 64, 48)
+    seen: list[str] = []
+
+    async def stream(messages, **kwargs):
+        seen.append(messages[-1].content)
+        yield 'done "ok"\n'
+
+    provider = SimpleNamespace(name="fake:demo", supports_images=True, supports_audio_in=False, stream=stream)
+    monkeypatch.setattr(providers, "get_provider", lambda *_: provider)
+    monkeypatch.setattr(backend, "make_input_backend", lambda live: DryRunBackend())
+    monkeypatch.setattr(displays, "pick_display", lambda _: display)
+    monkeypatch.setattr(displays, "cursor_position", lambda: (0, 0))
+    monkeypatch.setattr(backends, "make_backend", lambda *_: SimpleNamespace(name="fake", grab=lambda *_: Image.new("RGB", (64, 48))))
+    cfg = Config(provider="fake:demo", decider="local", fps=100, runs_dir=str(tmp_path), data_dir=str(tmp_path))
+    monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
+    RoutineStore(tmp_path / "routines.json").add("check mail", "Open Mail and check new mail")
+    monkeypatch.delenv("WISPX_STOP_ON_STDIN", raising=False)
+
+    rc = cli.main(["run", "--text", "run check mail", "--no-tap"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "routine: check mail" in out
+    assert seen and "Task: Open Mail and check new mail" in seen[0]
+
+
+# --------------------------------------------------------- stdin control lines
+class QueueStream:
+    def __init__(self):
+        self.q: list[str | None] = []
+        self.ev = threading.Event()
+
+    def feed(self, line: str):
+        self.q.append(line)
+        self.ev.set()
+
+    def close(self):
+        self.q.append(None)
+        self.ev.set()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        while True:
+            if self.q:
+                item = self.q.pop(0)
+                if item is None:
+                    raise StopIteration
+                return item
+            self.ev.clear()
+            self.ev.wait(0.05)
+
+
+def _fake_brain():
+    return SimpleNamespace(paused=False)
+
+
+def _wait_for(predicate, timeout=2.0):
+    end = threading.Event()
+    for _ in range(int(timeout / 0.01)):
+        if predicate():
+            return True
+        end.wait(0.01)
+    return predicate()
+
+
+def test_stdin_control_stop_pause_resume_eof():
+    ks = KillSwitch()
+    brain = _fake_brain()
+    stream = QueueStream()
+    ctl = cli.StdinControl(brain, ks, stream=stream)
+    ctl.start()
+    stream.feed("pause\n")
+    assert _wait_for(lambda: brain.paused)
+    stream.feed("resume\n")
+    assert _wait_for(lambda: not brain.paused)
+    stream.feed("stop\n")
+    assert _wait_for(lambda: ks.stopped)
+    assert ks.reason == "stop requested"
+
+    ks2, brain2, stream2 = KillSwitch(), _fake_brain(), QueueStream()
+    ctl2 = cli.StdinControl(brain2, ks2, stream=stream2)
+    ctl2.start()
+    stream2.close()
+    assert _wait_for(lambda: ks2.stopped)
+    assert ks2.reason == "host app closed the pipe"
+
+
+def test_stdin_control_confirm_answers(capsys):
+    from wispx.commands import parse_line
+    from wispx.safety.gate import Verdict
+
+    ks = KillSwitch()
+    brain = _fake_brain()
+    stream = QueueStream()
+    ctl = cli.StdinControl(brain, ks, stream=stream)
+    ctl.start()
+    cmd = parse_line("click 10 10", width=100, height=100)
+    verdict = Verdict("confirm", "sends: press return")
+
+    async def ask(answer: str) -> bool:
+        task = asyncio.create_task(ctl.confirm(cmd, verdict))
+        while not task.done():
+            out = capsys.readouterr().out
+            if out.startswith("CONFIRM "):
+                payload = json.loads(out.split("CONFIRM ", 1)[1].splitlines()[0])
+                assert payload["command"] and payload["reason"] == "sends: press return"
+                stream.feed(f"confirm {payload['id']} {answer}\n")
+                break
+            await asyncio.sleep(0.01)
+        return await task
+
+    assert asyncio.run(ask("yes")) is True
+    assert asyncio.run(ask("no")) is False
+
+
+def test_pause_gate_holds_until_resumed_and_releases_input():
+    from wispx.brain.loop import Brain
+
+    released = []
+    fake = SimpleNamespace(
+        paused=True,
+        _paused_total=0.0,
+        killswitch=KillSwitch(),
+        interrupted=asyncio.Event(),
+        executor=SimpleNamespace(
+            release_all=lambda: released.append(True) or [SimpleNamespace(describe=lambda: "mouse left")]
+        ),
+        clock=SimpleNamespace(now=time.monotonic),
+        print=lambda _line: None,
+        _log=lambda *_a, **_k: None,
+    )
+
+    async def scenario():
+        task = asyncio.create_task(Brain._wait_if_paused(fake))
+        await asyncio.sleep(0.25)
+        assert not task.done()
+        fake.paused = False
+        await task
+        assert fake._paused_total >= 0.2
+        assert released == [True]
+
+        # stop wakes a paused run at once
+        fake2 = SimpleNamespace(**{**fake.__dict__, "paused": True, "_paused_total": 0.0})
+        fake2.executor = SimpleNamespace(release_all=lambda: [])
+        task2 = asyncio.create_task(Brain._wait_if_paused(fake2))
+        await asyncio.sleep(0.15)
+        fake2.killswitch.trigger("stop requested")
+        await asyncio.wait_for(task2, 1.0)
+
+    asyncio.run(scenario())
+
+
+# ------------------------------------------------------------ templates + share
+def test_templates_list_and_render(tmp_path, capsys):
+    from wispx.routine_templates import find_template, render_template, template_list
+
+    rows = template_list()
+    assert len(rows) >= 6 and any(t["category"] == "Social media" for t in rows)
+    post = find_template("x-post")
+    assert "{message}" in post["task"]
+    rendered = render_template(post, {"message": "hello world"})
+    assert "hello world" in rendered and "{message}" not in rendered
+
+    conf = _config_file(tmp_path)
+    assert cli.main(["routines", "--config", str(conf), "--json", "templates"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] and any(t["id"] == "x-post" for t in data["templates"])
+
+
+def test_share_export_import_and_unknown_fields_dropped(tmp_path, capsys):
+    from wispx.routines import RoutinesError, parse_share_text, share_text
+
+    conf = _config_file(tmp_path)
+    base = ["routines", "--config", str(conf), "--json"]
+    assert cli.main([*base, "add", "check mail", "Open Mail and check new mail"]) == 0
+    capsys.readouterr()
+    assert cli.main([*base, "share", "check mail"]) == 0
+    shared = json.loads(capsys.readouterr().out)
+    assert shared["format"] == "wispx-routine" and shared["task"] == "Open Mail and check new mail"
+
+    # imported data may not carry schedules / unknown fields
+    evil = {**shared, "name": "shared task", "schedule": {"at": "2027-01-01T09:00"}, "autoRun": True}
+    clean = parse_share_text(json.dumps(evil))
+    assert clean == {"name": "shared task", "task": "Open Mail and check new mail", "mode": "drive"}
+    with pytest.raises(RoutinesError):
+        parse_share_text("not json")
+    with pytest.raises(RoutinesError):
+        parse_share_text(json.dumps({**shared, "format": "something-else"}))
+
+    out_file = tmp_path / "shared.json"
+    out_file.write_text(share_text(clean), encoding="utf-8")
+    assert cli.main([*base, "import", str(out_file)]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] and [r["name"] for r in data["routines"]] == ["check mail", "shared task"]
+    # no silent overwrite
+    assert cli.main([*base, "import", str(out_file)]) == 1
+    assert "already exists" in json.loads(capsys.readouterr().out)["error"]
+    assert cli.main([*base, "import", str(out_file), "--replace"]) == 0

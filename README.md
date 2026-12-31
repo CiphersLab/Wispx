@@ -20,11 +20,35 @@ OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, local models, and CLI plans: **
 (including **free models** — no API key needed), **Codex** (Windows, macOS and Linux) and
 **Claude Code** (planned).
 
+The desktop app is a **chat-first assistant** that can really use your computer: a tray
+popover and a full chat window, **Pause / Resume / Stop**, an in-application **Approve
+once / Skip** prompt for sensitive actions, **saved routines and built-in templates**, an
+**AI task designer** that turns a described task into a testable routine, **scheduling**
+with repeating runs and start-on-login, **sharing and a community catalog**, and
+**System / Light / Dark** themes.
+
 <p align="center">
-  <img src="assets/wispx-app-onboarding.png" alt="Wispx desktop app onboarding: Try the free demo or use your OpenCode login with free models" width="320">
+  <img src="assets/wispx-app-onboarding.png" alt="Wispx desktop app onboarding: Try the free demo or use your OpenCode login with free models" width="300">
   &nbsp;&nbsp;
-  <img src="assets/wispx-app-electron.png" alt="Wispx Electron desktop app running a Dry run task and showing planned commands" width="320">
+  <img src="assets/wispx-app-electron.png" alt="Wispx desktop app popover running a live Drive task with Pause and Stop" width="300">
 </p>
+
+## Screenshots
+
+| Chat with Pause / Stop and in-app approval | AI task designer with a testable draft |
+| --- | --- |
+| <img src="assets/wispx-app-chat.png" width="480" alt="Wispx full chat window: a Drive run asking Approve once or Skip before pressing return"> | <img src="assets/wispx-app-designer.png" width="480" alt="Wispx Create with AI: the designer asks questions, then shows an editable draft task with Test as demo, Save and Save & schedule"> |
+| **Template library** | **Scheduled tasks** |
+| <img src="assets/wispx-app-templates.png" width="480" alt="Wispx template library with ready-made tasks for X, LinkedIn, Instagram, email, search and more"> | <img src="assets/wispx-app-scheduled.png" width="480" alt="Wispx scheduled tasks with repeat badges, next run time, Run now, edit and delete"> |
+| **Dark theme** | **Light theme** |
+| <img src="assets/wispx-app-theme-dark.png" width="480" alt="Wispx chat in dark mode with a live Drive run"> | <img src="assets/wispx-app-theme-light.png" width="480" alt="Wispx chat in light mode with a live Drive run"> |
+| **Paused run** | **Dry run result** |
+| <img src="assets/wispx-app-paused.png" width="480" alt="Wispx paused run in light mode with Resume and Stop"> | <img src="assets/wispx-app-dryrun.png" width="480" alt="Wispx dry run result clearly saying nothing was clicked or typed"> |
+| **Community routines** | **Share and import** |
+| <img src="assets/wispx-app-community.png" width="480" alt="Wispx community routines browser"> | <img src="assets/wispx-app-share.png" width="480" alt="Wispx share a routine screen with copy share text, save to file and publish to community"> |
+
+<sub>Screenshots are rendered from the real desktop UI by `npm run shots` in `desktop/`
+(fixture data, both themes).</sub>
 
 <p align="center"><sub><b>Videos:</b> 1:19 how it works · 1:47 setup guide</sub></p>
 
@@ -51,7 +75,7 @@ https://github.com/user-attachments/assets/9b38ee22-797f-4701-bb23-9c635989848e
 | --- | --- |
 | Python brain (`src/wispx`) | Working on Windows, Linux and macOS; test suite passes (8 MSI tests need PowerShell script execution allowed) |
 | Rust clients (`clients/`) | Shared protocol and core; Windows and Linux preview clients |
-| Desktop app (`desktop/`) | Electron + React + TypeScript app with onboarding and provider setup. Runs the bundled Python brain for Dry run and Drive (live, with confirmation), and the bundled native Rust client (`wispx-windows` / `wispx-linux`; not bundled on macOS yet) against a local brain for Background and Guide. Packaged by the Desktop release workflow. Voice capture and the companion overlay come next |
+| Desktop app (`desktop/`) | Electron + React + TypeScript chat app: onboarding and provider setup, popover + full chat window, Drive (default) / Dry run with Pause / Resume / Stop and in-app Approve once / Skip, routines, AI task designer, templates, scheduling, sharing + community browser, System / Light / Dark themes, and start-on-login. Runs the bundled Python brain; Background and Guide use the bundled native Rust client (`wispx-windows` / `wispx-linux`; not bundled on macOS yet) against a local brain. Voice capture and the companion overlay come next |
 | Swift macOS app (`app/`) | Frozen as the UX/behaviour reference while Electron supersedes it |
 | Planner providers | OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek, Vercel, local servers, Codex CLI (Windows, macOS, Linux), **OpenCode CLI** (free models available) |
 | Claude Code CLI provider | Planned (`claude:`); Anthropic API key via `anthropic:` works today |
@@ -77,9 +101,11 @@ brain bundled inside the app) and attached to
 > The release workflow supports Windows code signing and Apple notarization when the
 > certificates are added as repository secrets (`WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD`,
 > `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`, `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` /
-> `APPLE_TEAM_ID`). Current preview builds support **Dry run** and **Drive (live, with
-> confirmation)** using the bundled Python brain, and **Background / Guide** through the
-> bundled native Rust client (`wispx-windows` on Windows, `wispx-linux` on Linux).
+> `APPLE_TEAM_ID`). Current preview builds support **Drive** (the default; live control
+> after an explicit "Run live" confirmation) and **Dry run** using the bundled Python
+> brain, plus chat, routines, templates, the AI task designer, scheduling, sharing,
+> community browsing and light/dark themes. **Background / Guide** run through the bundled
+> native Rust client (`wispx-windows` on Windows, `wispx-linux` on Linux).
 > Voice capture and the companion overlay are still in progress.
 
 ### Platform status
@@ -106,18 +132,29 @@ and push the tag).
      signed-in OpenCode account.
    - **Use an API key or local model** — OpenRouter, OpenAI, Anthropic or Gemini (key is
      stored encrypted with your OS credential storage), or Ollama / LM Studio / vLLM.
-3. **Ask something** in plain language, e.g. “open the Downloads folder”. Wispx starts
-   in **Dry run**: it plans the steps and shows what it would do, clicking nothing.
-4. **See the plan** in the task panel. For Dry run nothing on your computer is touched.
-5. **Go live when ready**: pick **Drive**, type a request, and confirm the warning.
-   Wispx then controls your real mouse and keyboard; press **Esc twice** at any time to
-   stop. Sending, deleting, paying and passwords still ask first.
+3. **Ask something** in plain language, e.g. “open the Downloads folder”. **Drive** is
+   selected by default: pressing send asks **“Run live on your computer?”** — click **Run
+   live** and Wispx controls your real mouse and keyboard. Pick **Dry run** first if you
+   only want to see the plan (nothing is clicked or typed, and the result says so).
+4. **Stay in control while it runs**: the chat card shows **Pause** / **Resume** and
+   **Stop**, and **Esc twice** always stops everything. When the safety gate wants to type
+   text, post, send or delete, the card asks **Approve once** or **Skip** with the exact
+   action and reason.
+5. **See the result as chat**: your request appears as a bubble, Wispx replies with the run
+   steps and outcome, and **✓ Worked / ✗ Something was wrong** lets you send a correction
+   that continues from the current screen. Use the popover or open the **full chat window**
+   (pin the popover if you don't want it to hide when you click outside).
+6. **Save and reuse**: **Save as routine** on a request, start from **Templates**, or let
+   **Create with AI** design one for you — then **Test as demo** (Dry run) before saving,
+   scheduling, or running it live. Routines can be scheduled for a date/time with repeats
+   and Wispx starts with Windows/macOS login by default so they run. Share routines as text
+   or files, or browse/publish in **Community**.
 
 Background and Guide modes run through the native Rust client bundled in the desktop
 installer on Windows and Linux (the Electron app starts a local `wispx serve` brain on
-loopback and connects the client to it). Push-to-talk microphone capture and the companion
-overlay come next. The `desktop/README.md` explains the native build, packaging workflow
-and local builds.
+loopback and connects the client to it; Pause/Resume and in-app approvals are for the
+Drive/Dry run path). Push-to-talk microphone capture and the companion overlay come next.
+The `desktop/README.md` explains the native build, packaging workflow and local builds.
 
 To publish installers, maintainers tag a version:
 
@@ -199,10 +236,14 @@ opencode run -m opencode/deepseek-v4.1-flash-free "Reply with OK"
 3. Pick a model from the **OpenCode model** dropdown — it lists the models available to
    your OpenCode login (from `opencode models`, free models grouped first), or leave it on
    **OpenCode default** — then click **Connect OpenCode**.
-4. Ask a task such as `open the Downloads folder`. Wispx starts in **Dry run** and shows
-   the planned commands in the task panel; nothing is clicked.
-5. When ready, select **Drive**, enter the task and confirm. Press **Esc twice** to stop.
-   Sending, deleting, paying and password fields still ask first.
+4. Ask a task such as `open the Downloads folder`. **Drive** is selected by default: press
+   send and confirm **Run live** in the card. Wispx then controls your mouse and keyboard;
+   **Pause / Resume / Stop** are on the running card and **Esc twice** always stops it.
+   Pick **Dry run** instead to only see the plan — nothing is clicked or typed.
+5. Sensitive actions (typing, posting, sending, deleting, paying) appear as **Approve
+   once / Skip** cards in chat; password fields are never read. Save useful tasks with
+   **Save as routine**, start from **Templates**, or let **Create with AI** design and test
+   one as a demo before running it live.
 
 **If Wispx says it cannot find OpenCode** (for example a custom install folder), add this
 to `~/.config/wispx/config.toml` on macOS/Linux, or
@@ -282,10 +323,49 @@ wispx run --dry-run --decider local \
 
 ![Why Wispx: open source MIT, any model including Claude Code, Codex and OpenCode, Windows Linux and macOS, commands run as they stream, safety gate built in, you stay in control.](assets/wispx-feature-why.png)
 
-- **Cross-platform desktop app.** An Electron + React + TypeScript shell for Windows,
-  Linux and macOS with a tray icon, popover, global shortcut (`Ctrl+Shift+Space`, or
-  `Cmd+Shift+Space` on macOS), mode switch and provider overview. It replaces the frozen
-  macOS-only Swift app; wiring it to the brain over WebSocket is the current next step.
+- **Chat-first cross-platform desktop app.** Electron + React + TypeScript for Windows,
+  Linux and macOS: tray popover and a resizable **full chat window** that stay in sync, a
+  global shortcut (`Ctrl+Shift+Space`, or `Cmd+Shift+Space` on macOS), saved chat history,
+  a **pin** toggle (also stays open while a run or confirmation is active) and **System /
+  Light / Dark** themes with a quick sun/moon toggle.
+
+- **Pause, Resume and Stop that really stop.** While a run is active the card offers
+  **Pause / Resume** and **Stop**. Pause releases any held keys/buttons and holds before
+  the next model turn or command (paused time doesn't count toward the run limit). Stop
+  ends the run gracefully and falls back to killing the whole process tree, so no orphaned
+  brain or CLI keeps acting.
+
+- **Approve once / Skip in the app.** When the safety gate wants confirmation (typing,
+  posting, sending, deleting, closing), the chat card shows the exact command and reason
+  with **Approve once** / **Skip** — no terminal needed. Scheduled runs answer these
+  automatically: denied by default, or allowed for a schedule that explicitly opts in
+  ("Run without confirmation prompts"); quit/close shortcuts are never auto-approved.
+
+- **Routines and templates.** Save any request with **Save as routine**; run it from the
+  Routines tab, a `/run <name>` message, or the command line. Nine built-in **templates**
+  cover social posts (X, LinkedIn, Facebook, Instagram), drafting email, summarizing
+  unread mail, site search, documents and Downloads; use them as-is, fill in fields, edit
+  the task and save. Routines are stored locally in `~/.wispx/routines.json`.
+
+- **AI task designer (`Create with AI`).** Describe a task conversationally (for example
+  “open Chrome in my Work profile, ask ChatGPT for a coffee-shop image, download it and
+  publish it on Pinterest with caption and hashtags”). The designer knows what Wispx can
+  and cannot do, sees local facts such as installed browsers and Chrome/Edge profile
+  names, asks only the missing questions, and returns an editable **draft task** with
+  fields. Test it as a demo (Dry run) before saving, scheduling or running it live.
+
+- **Scheduling, start on login and a scheduler panel.** Schedule a routine for a date and
+  time, repeating **Once / Daily / Weekdays / Weekly**. Scheduled runs appear in chat
+  with a *Scheduled* tag, are skipped (with a note) when Wispx is busy, run once on next
+  launch if missed by one hour, and support the unattended confirmation policy above.
+  **Start Wispx when I sign in** is on by default (toggle in Settings) so schedules run
+  while the app sits in the tray; timers re-check after system sleep.
+
+- **Sharing and a community catalog.** Copy a routine's share text or save a
+  `.wispx.json` file; importing shows a preview and warning first, ignores any schedule
+  or unknown fields, and never overwrites silently. **Community** browses a GitHub-hosted
+  catalog (`community/routines/index.json`) with **Use / edit** and **Run now**, and
+  **Publish to community** copies the JSON and opens a GitHub pull-request flow.
 
 - **Any model.** One `vendor:model` spec picks the planner: OpenAI, Anthropic, Gemini,
   OpenRouter, DeepSeek, Vercel, Ollama, LM Studio, vLLM or any OpenAI-compatible server.
@@ -320,8 +400,9 @@ wispx run --dry-run --decider local \
   cmd+t", "click", "type hello", "open Safari", "again" run in about a millisecond with
   no model call, through the same safety gate and mode.
 
-- **Four modes, one safety gate.** Dry run, Background, Drive and Guide; Esc twice stops
-  everything; touching the mouse or keyboard pauses where the mode allows it.
+- **Four modes, one safety gate.** Drive (the desktop default), Dry run, Background and
+  Guide; Esc twice stops everything; Pause/Resume and Stop work from the app; touching
+  the mouse or keyboard pauses where the mode allows it.
 
 - **MCP server and brain server.** `wispx mcp` lets Claude Code, Codex, OpenCode or
   Cursor observe the screen, start tasks and send commands through the same safety gate.
@@ -331,8 +412,11 @@ wispx run --dry-run --decider local \
   dispatch, app response and feedback time to local JSONL. `wispx replay` prints the
   table; `wispx bench` measures capture and provider latency.
 
-- **Out of your way.** Dry run unless asked otherwise; confirmations before sending,
-  deleting, paying or entering credentials; password fields are never read; no telemetry.
+- **Out of your way.** Drive asks once per live run, Dry run never clicks or types;
+  confirmations before sending, deleting, paying or entering credentials (answered in the
+  chat card); password fields are never read; no telemetry. On Windows, npm `.cmd` shims
+  and nvm-windows proxy shims are resolved to the real OpenCode/Codex executable, so
+  installs under paths with spaces work.
 
 ## Quick start
 
@@ -567,34 +651,66 @@ npm install
 npm run dev        # development window
 npm run typecheck  # TypeScript
 npm run build      # bundles main, preload and renderer into out/
+npm run shots      # renders README screenshots into ../assets (needs npm run build first)
 npm run dist       # installers via electron-builder (NSIS / DMG / AppImage+deb)
 ```
 
+Renderer layout (`desktop/src/renderer/src/`): `views/` (`chat/`, `routines/` —
+Designer, Templates, Schedules, Share, RoutinesView — `settings/`, `onboarding/`),
+`state/` hooks (`useWispx`, `useRunner`, `useRoutines`, `useDesigner`), `components/`
+(`ui.tsx`, icons) and `styles/` (`tokens.css` dark/light variables, `base.css`,
+`components.css`, `views.css`). The main process (`desktop/src/main/index.ts`) owns the
+shared state so the popover and full chat window always agree.
+
 What works today:
 
-- Onboarding that needs no terminal: **Try the free demo**, **Use my OpenCode login**
+- **Chat-first UI with two surfaces.** A frameless tray popover (pin, open full window)
+  and a normal resizable **chat window** share chat history (`userData/chat.json`), the
+  active run, pending confirmations, theme and routines. Requests appear as user bubbles;
+  replies show status, summary, collapsible steps and ✓ Worked / ✗ Something went wrong
+  correction replies. History is saved locally (last 80 messages).
+- **Onboarding that needs no terminal:** **Try the free demo**, **Use my OpenCode login**
   (optional model), or **API key / local model** setup. API keys are encrypted with
-  Electron `safeStorage` (OS credential storage) in the main process and only passed to
-  the bundled brain as an environment variable; they are never shown again or written to
-  logs. Provider and model preferences live in the app's user-data folder.
-- After **Connect OpenCode**, onboarding offers an optional on-device voice model
-  (Parakeet v3 or Whisper small; downloads with live progress and saves `stt` in the user
-  config). Voice input then needs no OpenAI key and audio stays on the computer.
-- A tray app with frameless popover, single-instance lock, global shortcut
-  (`Ctrl+Shift+Space`, or `Cmd+Shift+Space` on macOS) and a branded UI.
-- Real task runs: the main process starts the bundled standalone Python brain
-  (`resources/brain/wispx(.exe)`, built with PyInstaller) via `wispx run`, streams its
-  plan/result lines into the task panel, and supports **Stop**. **Dry run** never posts
-  input; **Drive** runs live only after an explicit confirmation dialog. **Background**
-  and **Guide** start a local `wispx serve` brain and launch the bundled native Rust
-  client (`resources/native/wispx-windows.exe` or `wispx-linux`) against it; the modes
-  stay disabled if that binary is not in the build.
-- Packaging via electron-builder: NSIS on Windows, DMG on macOS, AppImage + deb on Linux.
-  `desktop/README.md` has the bundle and release instructions.
+  Electron `safeStorage` and only passed to the bundled brain as an environment variable;
+  never shown again or written to logs. Provider preferences live in
+  `userData/preferences.json`; optional on-device voice models (Parakeet v3, Whisper
+  small, …) download with progress from onboarding/settings.
+- **Tray app:** single-instance lock, global shortcut (`Ctrl+Shift+Space`, or
+  `Cmd+Shift+Space` on macOS), tray menu (Ask Wispx, Open chat window, Quit), **start at
+  login on by default** (`app.setLoginItemSettings`, `--hidden`; toggle in Settings →
+  Startup) so scheduled routines run while the app sits in the tray.
+- **Real runs with control:** Drive (default) asks "Run live on your computer?", Dry run
+  never injects input and says so in the result, Background/Guide use the bundled native
+  Rust client against a local `wispx serve` brain. **Pause / Resume** writes `pause` /
+  `resume` to the brain's stdin control channel; **Stop** sends `stop` and kills the whole
+  process tree (`taskkill /T /F` on Windows) if it does not exit within 2.5 s. Pending
+  gate confirmations arrive as `CONFIRM {json}` lines and appear in the chat card as
+  **Approve once / Skip** (answer written back as `confirm <id> yes|no`).
+- **Routines, templates and the task designer.** Routines live in
+  `~/.wispx/routines.json` (managed through `wispx routines …` CLI calls from main).
+  Templates come from the brain's built-in library; **Create with AI** calls
+  `wispx design --json` with the conversation and shows an editable draft with **Test as
+  demo**, **Save routine**, **Save & schedule** and **Run live…**. The designer
+  conversation and draft are saved in `userData/designer.json`.
+- **Scheduling.** `userData/schedules.json` holds schedules (routine name, local
+  date/time, repeat Once/Daily/Weekdays/Weekly, allow-unattended flag). Main runs a 15 s
+  scheduler tick (plus on system resume and at launch): due routines launch through the
+  normal run path with `WISPX_UNATTENDED=1` (and `--no-confirm` only when the schedule
+  allows it), missed runs get a 1-hour grace window, busy times are skipped with a chat
+  note, and repeating schedules advance to their next occurrence.
+- **Sharing, community, themes.** Copy/save routine share JSON, import with preview
+  (strict schema: no schedules or unknown fields), publish via the GitHub PR flow;
+  Community fetches `community/routines/index.json` read-only when opened. Theme
+  (System/Light/Dark) is saved in preferences and broadcast via `nativeTheme`.
+- **Packaging:** electron-builder NSIS on Windows, DMG on macOS, AppImage + deb on Linux.
+  On Windows without symlink privileges, build with
+  `npx electron-builder --publish never --config.win.signAndEditExecutable=false`
+  (unsigned installer). `desktop/README.md` has the bundle, IPC and release instructions.
 
-Next steps: push-to-talk voice capture, the companion overlay, and the permission
-onboarding flow. The frozen Swift app in `app/` remains the reference for UX and edge
-cases. Installers are unsigned until release signing keys/certificates are configured.
+Next steps: push-to-talk voice capture, the companion overlay, Pause/Resume for
+Background/Guide through the native client protocol, and the permission onboarding flow.
+The frozen Swift app in `app/` remains the reference for UX and edge cases. Installers
+are unsigned until release signing keys/certificates are configured.
 
 ## Command line
 
@@ -658,6 +774,62 @@ wispx notes
 wispx notes remove Mail
 wispx notes clear
 ```
+
+### Routines, templates, sharing and the task designer
+
+Routines are named repeatable tasks stored in `~/.wispx/routines.json` (owner-only local
+JSON, up to 50). Running `run <name>` — typed in chat, by voice, or as `--text "run <name>"`
+— replaces the request with the routine's task text before planning, so the safety gate,
+confirmations and modes apply exactly as if you typed the task. The desktop app uses these
+same commands for its Routines tab.
+
+```bash
+wispx routines                                           # list saved routines
+wispx routines add "check mail" "Open Mail and check new mail" [--mode drive|dry-run]
+wispx routines remove "check mail"
+wispx routines templates [--json]                        # built-in system templates
+wispx routines export "check mail" [--out file.json]     # share text / .wispx.json
+wispx routines share "check mail"                        # print share text (JSON)
+wispx routines import shared.json [--replace]            # import a shared routine
+```
+
+- **Share format** (`format: "wispx-routine"`, `version: 1`): only `name`, `task`, `mode`
+  and optional description/category/tags. Schedules, triggers and unknown fields are
+  ignored on import, so an imported routine can never arrive pre-scheduled.
+- **Templates** ship with the brain (`src/wispx/routine_templates.py`): nine tasks across
+  Social media (X, LinkedIn, Facebook, Instagram photo), Mail (draft email, summarize
+  unread mail), Browser (site search), Office (document with text) and Files (open
+  Downloads). They are task instructions, not recorded macros: each run replans on the
+  current screen. Posting/sending steps stop for confirmation; fill `{placeholders}` and
+  edit the task when saving or running.
+- **Task designer** (`wispx design`): text-only chat with the configured model (no screen
+  capture) that knows Wispx's capabilities, limits and local browser/profile names, asks
+  clarifying questions and returns a structured draft.
+
+  ```bash
+  wispx design --text "Open Chrome in my Work profile, ask ChatGPT for a coffee-shop image, download it and publish it on Pinterest"
+  # machine protocol used by the desktop app:
+  echo '{"messages":[{"role":"user","content":"..."}],"draft":null}' | wispx design --json
+  # -> {"ok":true,"message":"...","ready":true,"draft":{"name":"...","description":"...","task":"...","vars":[...]}}
+  ```
+
+### Host control channel (integrators)
+
+When the desktop app (or another host) sets `WISPX_STOP_ON_STDIN=1`, `wispx run` reads
+control lines from stdin and announces confirmations on stdout:
+
+| Line (host → brain) | Effect |
+| --- | --- |
+| `stop` | Triggers the kill switch: stops dispatching, releases held input, logs `run_done` stopped |
+| `pause` / `resume` | Holds before the next turn/command (releases held input; paused time is excluded from `max_seconds`) |
+| `confirm <id> yes` / `confirm <id> no` | Answers a pending gate confirmation |
+| stdin closes | Treated as `stop` (the host app went away) |
+
+The brain prints `CONFIRM {"id":1,"command":"…","reason":"…"}` for the host to answer
+within 60 seconds (otherwise denied). With `WISPX_UNATTENDED=1` any confirmation is
+denied immediately instead of waiting; `--no-confirm` (set by a schedule that explicitly
+allows it) turns confirmation-required actions into allowed, while quit/close shortcuts
+are still denied when unattended.
 
 ## Providers and models
 
@@ -820,21 +992,40 @@ latency locally.
 
 | Mode | What it does | Your pointer | When you touch mouse/keyboard |
 | --- | --- | --- | --- |
-| **Dry run** | Plans the input and shows where it would act. Posts nothing. | untouched | current command stops |
-| **Background** (default) | Acts in the target app through accessibility, or sends input only to that app. | never moves | nothing — keep working elsewhere |
-| **Drive** | Uses the real mouse and keyboard. Needs "Allow Drive mode" consent. | moves | you take over; held keys/buttons released |
-| **Guide** | Answers "how do I…?", points, labels, circles, highlights or draws arrows. Never acts. | never moves | nothing |
+| **Drive** (desktop default) | Uses the real mouse and keyboard after the "Run live" confirmation. Pause/Resume and Stop in the chat card; gate confirmations appear as Approve once / Skip. | moves | you take over; held keys/buttons released |
+| **Dry run** | Plans the input and shows where it would act. Posts nothing and the result says nothing was clicked or typed. Good for testing a routine first. | untouched | current command stops |
+| **Background** | Acts in the target app through accessibility, or sends input only to that app (native Rust client). | never moves | nothing — keep working elsewhere |
+| **Guide** | Answers "how do I…?", points, labels, circles, highlights or draws arrows. Never acts (native Rust client). | never moves | nothing |
 
 The companion shows what Wispx is doing at a glance: Idle, Listening, Thinking, Working,
 Paused, Error and Done. In every mode, **Esc twice** within a second stops everything.
+The command line (`wispx run`) stays dry-run unless you pass `--live`.
 
 ## Safety
 
-- **Background by default in the app.** The command line stays dry-run unless you pass
-  `--live` and confirm. Dry run posts nothing; Drive requires explicit consent.
-- **Asks before what you cannot undo.** Sending a message or email, deleting, purchases
-  and payments, and entering credentials ask first. Everything else runs without a prompt.
-  Settings can turn confirmations off entirely; deny rules stay.
+- **Drive asks first; Dry run never acts.** The desktop app defaults to Drive with an
+  explicit **Run live on your computer?** confirmation before any input; the CLI stays
+  dry-run unless `--live` is passed. Dry run clearly reports that nothing was executed.
+- **Pause, Resume and Stop.** **Stop** ends the run gracefully (releasing held keys and
+  buttons) and kills the whole process tree if needed; **Pause** finishes the current
+  command, releases any held input, and holds before the next model turn or command.
+- **Asks before what you cannot undo.** Sending a message or email, posting, deleting,
+  purchases and payments, and entering credentials ask first — in the desktop app as an
+  **Approve once / Skip** card showing the exact command and reason. Settings can turn
+  confirmations off entirely; deny rules stay.
+- **Scheduled runs are explicit.** A schedule can only run actions that normally ask for
+  confirmation if you tick **Run without confirmation prompts** (it runs with
+  `--no-confirm`); otherwise those actions are skipped. Quit/close shortcuts are never
+  auto-approved. A schedule references one of your saved routines and runs through the
+  same planner, gate and chat log; Stop/Pause still work while it runs.
+- **Shared and imported routines are untrusted text.** Import shows the whole task in a
+  preview with a warning before anything is saved or run; only name/task/mode are read
+  (schedules, triggers and unknown fields are dropped), and every run still goes through
+  the planner, safety gate and confirmations. Share text never includes schedules or chat
+  history. Never put passwords or private data in a shared routine.
+- **The task designer never weakens safety.** Its prompt states that Wispx cannot type
+  passwords/payment details or bypass CAPTCHAs/2FA, and that posting/sending steps must
+  stop for confirmation. It only sends text (no screen capture).
 - **Your input wins.** In Drive and Dry run, moving the mouse or typing stops the agent.
   In Background you can keep working elsewhere; Esc twice still stops it.
 - **Passwords stay out.** Secure and password fields are never read, listed or sent.
@@ -860,11 +1051,33 @@ where data goes ("Screen → OpenAI", "Shared with OpenAI when you ask").
 | Your planner provider (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, …) | Newest frame, task, accessibility text, your notes for the app in use | Once per planning turn |
 | Your CLI plan (OpenCode, Codex) | Prompt, attached screen images, system prompt through the local CLI; the CLI forwards them to its configured model provider | Once per planning turn |
 | Live model (Google by default, or OpenAI) | Voice and screen | About one frame a second while Live is on |
+| Task designer (`Create with AI`) | Your conversation text, the current draft, and a short local environment summary (OS, installed browsers, Chrome/Edge profile display names) — no screen capture, no paths with your username | Only when you send a designer message |
+| Community view | An HTTPS GET of the static catalog (`community/routines/index.json` on GitHub); nothing about you is sent | Only when you open Community |
 | Your local model | Everything stays on your machine | — |
 
-Keys are read from the environment by the CLI brain, and in the desktop app will be kept
-out of renderer/window code. They are never written to logs, and provider errors that
-echo a key are scrubbed before display.
+API keys are read from the environment by the CLI brain; the desktop app keeps them
+encrypted with Electron `safeStorage` in the main process and passes them only to the
+brain's environment. They are never written to logs, and provider errors that echo a key
+are scrubbed before display.
+
+## Where your data lives
+
+Everything stays local; nothing is uploaded automatically.
+
+| File | What |
+| --- | --- |
+| `~/.wispx/routines.json` | Saved routines and templates you saved (owner-only JSON) |
+| `~/.wispx/app-notes.json` | Per-app notes |
+| `~/.wispx/tasks.sqlite`, `runs/` | Task list and local JSONL timing logs |
+| `userData/preferences.json` | Desktop preferences: provider/model, encrypted key, `startAtLogin`, `theme` |
+| `userData/chat.json`, `designer.json` | Chat history and the task-designer conversation/draft |
+| `userData/schedules.json` | Scheduled routines (date/time, repeat, unattended flag, last/next run) |
+| `userData/chat-window.json` | Full chat window size/position |
+
+`userData` is Electron's per-user app data folder (on Windows
+`%APPDATA%\wispx-desktop`). On Windows, enabling **Start Wispx when I sign in** adds the
+standard per-user Run entry (`ai.wispx.app` → `Wispx.exe --hidden`). Clearing chat in the
+full window removes chat history only; routines, schedules and preferences are separate.
 
 ## Command grammar
 
@@ -920,14 +1133,22 @@ Details for other products as of December 2026.
 ## Repository layout
 
 ```
-src/wispx/        Python brain (planner loop, safety gate, providers, MCP server, server)
-tests/            brain tests
-clients/          Rust workspace: core, windows, linux, protocol, brain gate/lines
-desktop/          Electron + React + TypeScript desktop app (replaces app/)
-app/              frozen macOS Swift app, kept as UX/behaviour reference
-protocol/         WebSocket protocol spec
-assets/           Wispx logo, README artwork and icons (generated by scripts/brand/)
-scripts/          build, packaging and brand scripts
+src/wispx/            Python brain: planner loop, safety gate, providers, routines,
+                      routine_templates.py, design.py (AI task designer), task/routine
+                      stores, MCP server, WebSocket server
+tests/                brain tests (routines, design, CLI, providers, safety …)
+clients/              Rust workspace: core, windows, linux, protocol, brain gate/lines
+desktop/              Electron + React + TypeScript desktop app (replaces app/)
+  src/main/           main process: chat/schedules/designer/theme IPC, run control, brain
+  src/preload/        contextBridge API
+  src/renderer/src/   views/ (chat, routines, settings, onboarding), state/, components/,
+                      styles/ (tokens, base, components, views)
+  scripts/            capture-readme.mjs + screenshots-preload.cjs (npm run shots)
+community/routines/   GitHub-hosted community catalog (index.json, contribution guide)
+app/                  frozen macOS Swift app, kept as UX/behaviour reference
+protocol/             WebSocket protocol spec
+assets/               Wispx logo, README artwork, app screenshots and icons
+scripts/              build, packaging and brand scripts (scripts/brand/ for artwork)
 ```
 
 ## Development
@@ -939,19 +1160,28 @@ python -m pytest -q
 # Desktop shell
 cd desktop && npm install && npm run typecheck && npm run build
 
-# Bundle the Python brain and build a local installer (from the repo root)
+# README screenshots (after npm run build; renders the real UI with fixture data)
+cd desktop && npm run shots            # writes assets/wispx-app-*.png
+
+# Bundle the Python brain (PyInstaller) and build a local installer, from the repo root
 .venv/Scripts/python -m PyInstaller --noconfirm --clean --onefile --name wispx \
-  --distpath desktop/brain --collect-submodules wispx scripts/bundle_entry.py
+  --distpath desktop/brain --collect-submodules wispx --collect-all onnx_asr \
+  --collect-all onnxruntime scripts/bundle_entry.py
 cd desktop && npx electron-builder --publish never   # installers in desktop/release/
+# Windows without symlink privileges (unsigned): add
+#   --config.win.signAndEditExecutable=false
 
 # Rust clients (needs Rust + the pinned toolchain)
 cargo test --manifest-path clients/Cargo.toml --locked
 ```
 
 - `tests/test_opencode_provider.py` covers the OpenCode provider against a stub CLI;
+  `tests/test_routines.py` covers routines, templates, sharing, pause gating and the
+  stdin control channel; `tests/test_design.py` covers the AI task designer;
   `wispx doctor` reports the local OpenCode install.
 - `scripts/brand/generate_brand.py` regenerates the logo and app icons;
-  `scripts/brand/generate_readme_art.py` regenerates the README artwork.
+  `scripts/brand/generate_readme_art.py` regenerates the README artwork;
+  `desktop/scripts/capture-readme.mjs` renders the app screenshots into `assets/`.
 - On Windows, the MSI packaging tests require PowerShell script execution to be allowed
   (`Set-ExecutionPolicy -Scope Process Bypass`).
 
@@ -975,6 +1205,51 @@ target-app accessibility text go to the provider you chose. Local models and
 
 **Can another agent use Wispx?** Yes — add `wispx mcp` as a local MCP server in Claude
 Code, Codex, OpenCode or Cursor. See [Use it from other agents](#use-it-from-other-agents-mcp).
+
+**Why did nothing happen when I ran a task?** Check the mode in the composer. **Dry run**
+only plans; it never clicks or types, and its result says "nothing was clicked or typed".
+Pick **Drive**, send the request, and click **Run live** in the confirmation card.
+
+**How do I pause or stop a live run?** Use **Pause** / **Resume** and **Stop** on the
+running card in chat, or press **Esc twice**. Pause releases any held keys/buttons and
+holds before the next step; Stop ends the run and closes the brain's child processes.
+
+**How do I create a reusable task?** Three ways: click **Save as routine** on a chat
+request, pick a built-in template under **Routines → Templates**, or open **Create with
+AI**, describe the task, answer its questions, edit the draft, and press **Test as demo**
+(Dry run) before saving. Run routines from the Routines tab, by typing `/run <name>`, or
+with `wispx run --text "run <name>"`.
+
+**Can it run on a schedule or after a reboot?** Yes. In **Routines → Mine** press the
+clock icon on a routine (or **Scheduled → New schedule**) and pick a date/time and repeat
+(Once / Daily / Weekdays / Weekly). Wispx starts with Windows/macOS login by default
+(Settings → Startup), stays in the tray so schedules run, runs a missed schedule within
+one hour of its time on next launch, and adds a **Scheduled** entry to chat. By default
+actions that would ask for confirmation are skipped in scheduled runs; tick "Run without
+confirmation prompts" on the schedule to allow them (quit/close shortcuts are still
+skipped).
+
+**How do I share a routine, or get one from someone else?** On a routine choose
+**Share…** to copy share text, save a `.wispx.json` file, or **Publish to community…**
+(GitHub pull request). **Import** paste or open file shows a preview and warning first.
+**Community** lists routines from the repository catalog with **Use / edit** and **Run
+now**.
+
+**The last step of a task did not work — how do I tell Wispx?** Click **✗ Something went
+wrong** under the reply, then describe what was missed in the composer (for example "the
+last step didn't open the profile"). Wispx starts a follow-up run with your original task,
+the previous attempt's summary/commands and your correction, and continues from the
+current screen without repeating what already worked.
+
+**Can I use light mode?** Yes — the sun/moon button in the title bar, or **Settings →
+Appearance → System / Light / Dark** (System follows Windows/macOS). Both themes cover the
+popover and the full chat window.
+
+**I use nvm-windows and OpenCode is installed under a path with a space — does it work?**
+Yes. Wispx resolves npm `.cmd` shims and nvm-windows `.shim` proxy executables to the real
+OpenCode/Codex executable and starts it directly, so paths like
+`…\Author Software\nvm\installs\v…\opencode.cmd` and prompt text with spaces or quotes
+work.
 
 ## License and credits
 

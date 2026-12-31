@@ -8,6 +8,7 @@ import errno
 import json
 import os
 import sys
+import threading
 import time
 from contextlib import aclosing
 from pathlib import Path
@@ -797,6 +798,8 @@ async def _run_async(args, cfg: Config) -> int:
         tele.close()
         return 2
     killswitch = KillSwitch()
+    host_control = os.environ.get("WISPX_STOP_ON_STDIN") == "1"
+    unattended = os.environ.get("WISPX_UNATTENDED") == "1"
     exec_backend = make_input_backend(live)
     executor = Executor(exec_backend, clock, killswitch, live=live)
     call_soon = asyncio.get_running_loop().call_soon_threadsafe
@@ -826,12 +829,21 @@ async def _run_async(args, cfg: Config) -> int:
     )
     capturer.start()
 
+    control: StdinControl | None = None
+
+    async def confirm_action(cmd, verdict) -> bool:
+        if control is not None:
+            return await control.confirm(cmd, verdict)
+        if unattended:
+            return await _unattended_confirm(cmd, verdict)
+        return await terminal_confirm(cmd, verdict)
+
     gate = SafetyGate(
         decider,
         threshold=cfg.risk_threshold,
         timeout_s=cfg.risk_timeout_s,
         mode=cfg.risk_check,
-        confirm=terminal_confirm,
+        confirm=confirm_action,
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
@@ -868,6 +880,9 @@ async def _run_async(args, cfg: Config) -> int:
             show_events=not args.quiet,
         ),
     )
+    if host_control:
+        control = StdinControl(brain, killswitch)
+        control.start()
 
     monitor = None
     if not args.no_tap:
@@ -926,6 +941,15 @@ async def _run_async(args, cfg: Config) -> int:
         if not task_text:
             out("nothing to do: pass --text or --voice/--voice-file")
             return 2
+        from .routines import RoutinesError, for_data_dir
+
+        try:
+            routine = for_data_dir(cfg.data_dir).match(task_text)
+        except RoutinesError:
+            routine = None
+        if routine:
+            out(f"routine: {routine['name']}")
+            task_text = routine["task"]
         # The database outlives this process. A new request owns its notes,
         # even if a previous command left an unfinished task active.
         request = tasks.add(task_text, activate=True)
@@ -954,6 +978,13 @@ async def _run_async(args, cfg: Config) -> int:
             f"model claimed: {result.summary}"
         )
         out(f"  why: {result.error}")
+    elif result.status == "done" and not live:
+        out(
+            f"result: dry run (nothing was clicked or typed) after {result.turns} turn(s), "
+            f"{result.commands} command(s) simulated"
+            + (f": the model planned {result.summary}" if result.summary else "")
+            + (f" [{result.error}]" if result.error else "")
+        )
     else:
         out(
             f"result: {result.status} after {result.turns} turn(s), {result.commands} command(s)"
@@ -1470,6 +1501,35 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+
+    routines = sub.add_parser("routines", help='saved repeatable tasks, started with `run <name>` (or a click in the app)')
+    routines.add_argument("--config", help="TOML config path")
+    routines.add_argument("--json", action="store_true", help="machine-readable output (the desktop app reads it)")
+    rsub = routines.add_subparsers(dest="routines_cmd")
+    rsub.add_parser("list", help="show saved routines (the default)")
+    ra = rsub.add_parser("add", help='save a routine: wispx routines add "check mail" "Open Mail and check new mail"')
+    ra.add_argument("name")
+    ra.add_argument("task")
+    ra.add_argument("--mode", choices=["drive", "dry-run"], default="drive")
+    rr = rsub.add_parser("remove", help="forget a saved routine")
+    rr.add_argument("name")
+    rsub.add_parser("templates", help="list the built-in routine templates (system routines)")
+    rexp = rsub.add_parser("export", help="write a routine as a shareable JSON document")
+    rexp.add_argument("name")
+    rexp.add_argument("--out", help="write to this file instead of stdout")
+    rimp = rsub.add_parser("import", help="import a shared routine JSON file ('-' reads stdin)")
+    rimp.add_argument("file")
+    rimp.add_argument("--replace", action="store_true", help="overwrite an existing routine with the same name")
+    rsh = rsub.add_parser("share", help="print the share text for a routine")
+    rsh.add_argument("name")
+    routines.set_defaults(func=cmd_routines)
+
+    des = sub.add_parser("design", help="AI task designer: turn a described task into a routine draft")
+    des.add_argument("--config", help="TOML config path")
+    des.add_argument("--json", action="store_true", help="read {messages, draft} JSON from stdin, print JSON")
+    des.add_argument("--text", help="one message (without --json, prints the reply)")
+    des.add_argument("--draft", help="current draft JSON (optional, without --json)")
+    des.set_defaults(func=cmd_design)
     return p
 
 
@@ -1488,6 +1548,153 @@ def _running_apps() -> list[tuple[str, str]]:
         if shown and url is not None:
             out.append((str(url.lastPathComponent()), str(shown)))
     return out
+
+
+def cmd_design(args) -> int:
+    """AI task designer: text-only chat that drafts a routine (JSON protocol for the app)."""
+    from .design import demo_reply, design_turn
+
+    cfg = _config_from_args(args)
+    as_json = bool(getattr(args, "json", False))
+    messages: object = []
+    draft: object = None
+    if as_json:
+        try:
+            req = json.loads(sys.stdin.read() or "{}")
+        except ValueError:
+            print(json.dumps({"ok": False, "error": "invalid design request"}))
+            return 2
+        if isinstance(req, dict):
+            messages = req.get("messages") or []
+            draft = req.get("draft")
+    else:
+        text = (getattr(args, "text", None) or "").strip()
+        if not text:
+            print("error: pass --text or --json on stdin", file=sys.stderr)
+            return 2
+        messages = [{"role": "user", "content": text}]
+        raw_draft = getattr(args, "draft", None)
+        if raw_draft:
+            try:
+                draft = json.loads(raw_draft)
+            except ValueError:
+                draft = None
+    vendor, _ = split_spec(cfg.provider)
+    try:
+        if vendor == "fake":
+            result: dict = {"ok": True, **demo_reply(messages)}
+        else:
+            from .providers import get_provider
+
+            provider = get_provider(cfg.provider, cfg)
+            result = asyncio.run(design_turn(provider, messages, draft))
+    except Exception as exc:
+        result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False))
+    elif result.get("ok"):
+        print(result.get("message", ""))
+        made = result.get("draft")
+        if isinstance(made, dict):
+            print(f"\nDraft: {made.get('name', '')}\n{made.get('task', '')}")
+    else:
+        print(f"error: {result.get('error', 'design failed')}", file=sys.stderr)
+        return 1
+    return 0 if result.get("ok") else 1
+
+
+def cmd_routines(args) -> int:
+    """List, save or forget saved routines (stored in the data folder)."""
+    from .routines import RoutinesError, for_data_dir
+
+    cfg = _config_from_args(args)
+    store = for_data_dir(cfg.data_dir)
+    as_json = bool(getattr(args, "json", False))
+    try:
+        action = getattr(args, "routines_cmd", None) or "list"
+        if action == "templates":
+            from .routine_templates import template_list
+
+            rows = template_list()
+            if as_json:
+                print(json.dumps({"ok": True, "templates": rows}, ensure_ascii=False))
+                return 0
+            for t in rows:
+                print(f"{t['id']} [{t['category']}] {t['title']}: {t['description']}")
+            return 0
+        if action in {"export", "share"}:
+            from .routines import share_text
+
+            found = store.get(args.name)
+            if found is None:
+                raise RoutinesError(f'no routine named "{args.name}"')
+            text = share_text(found)
+            out_path = getattr(args, "out", None) if action == "export" else None
+            if out_path:
+                Path(out_path).expanduser().write_text(text + "\n", encoding="utf-8")
+                if as_json:
+                    print(json.dumps({"ok": True, "path": str(Path(out_path).expanduser())}))
+                else:
+                    print(f"exported routine \"{found['name']}\" to {out_path}")
+            else:
+                print(text)
+            return 0
+        if action == "import":
+            from .routines import parse_share_text
+
+            try:
+                raw = sys.stdin.read() if args.file == "-" else Path(args.file).expanduser().read_text(encoding="utf-8")
+            except OSError as exc:
+                raise RoutinesError(f"cannot read {args.file}: {exc.strerror or exc}") from None
+            data = parse_share_text(raw)
+            if store.get(data["name"]) is not None and not getattr(args, "replace", False):
+                raise RoutinesError(f'a routine named "{data["name"]}" already exists; pass --replace to overwrite it')
+            row = store.add(data["name"], data["task"], data["mode"])
+            if as_json:
+                print(json.dumps({"ok": True, "imported": row, "routines": store.list()}, ensure_ascii=False))
+            else:
+                print(f'imported routine "{row["name"]}": review it with `run {row["name"]}`')
+            return 0
+        if action == "add":
+            row = store.add(args.name, args.task, args.mode)
+            if as_json:
+                print(json.dumps({"ok": True, "routines": store.list()}, ensure_ascii=False))
+            else:
+                print(f'saved routine "{row["name"]}": run it with: run {row["name"]}')
+        elif action == "remove":
+            name = store.remove(args.name)
+            if as_json:
+                print(
+                    json.dumps(
+                        {
+                            "ok": name is not None,
+                            "routines": store.list(),
+                            "error": None if name else f'no routine named "{args.name}"',
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 0 if name else 1
+            if name is None:
+                print(f'no routine named "{args.name}"')
+                return 1
+            print(f'removed routine "{name}"')
+        else:
+            rows = store.list()
+            if as_json:
+                print(json.dumps({"ok": True, "routines": rows}, ensure_ascii=False))
+                return 0
+            if not rows:
+                print('no routines yet: wispx routines add <name> "<task>"')
+            for row in rows:
+                print(f'{row["name"]} [{row["mode"]}]: {row["task"]}')
+        return 0
+    except RoutinesError as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc), "routines": []}, ensure_ascii=False))
+            return 1
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 def cmd_notes(args) -> int:
@@ -1639,6 +1846,83 @@ def interpreter_line(executable: str | None = None, prefix: str | None = None, b
     else:
         origin = "not bundled"
     return f"brain python: {exe} (Python {platform.python_version()}, {origin})"
+
+
+class StdinControl:
+    """Host-app control lines on stdin (WISPX_STOP_ON_STDIN=1):
+
+    `stop`, `pause`, `resume`, `confirm <id> yes|no`. Stdin closing (the app went
+    away) trips the stop kill switch. Confirmations are announced on stdout as
+    ``CONFIRM {json}`` so the app can show Approve once / Skip."""
+
+    def __init__(self, brain, killswitch, stream=None) -> None:
+        self.brain = brain
+        self.killswitch = killswitch
+        self.stream = stream
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._waiting: dict[int, tuple[threading.Event, dict[str, bool]]] = {}
+
+    def start(self) -> None:
+        def watch() -> None:
+            stream = self.stream or sys.stdin
+            stopped = False
+            try:
+                for raw in stream:
+                    parts = raw.strip().split()
+                    if not parts:
+                        continue
+                    word = parts[0].lower()
+                    if word == "stop":
+                        stopped = True
+                        self.killswitch.trigger("stop requested")
+                        break
+                    if word == "pause":
+                        self.brain.paused = True
+                    elif word == "resume":
+                        self.brain.paused = False
+                    elif word == "confirm" and len(parts) >= 3:
+                        try:
+                            cid = int(parts[1])
+                        except ValueError:
+                            continue
+                        with self._lock:
+                            entry = self._waiting.get(cid)
+                        if entry is not None:
+                            entry[1]["answer"] = parts[2].lower() in {"yes", "y", "1", "true"}
+                            entry[0].set()
+            except (OSError, ValueError):
+                pass
+            if not stopped:
+                self.killswitch.trigger("host app closed the pipe")
+            for ev, box in list(self._waiting.values()):
+                box.setdefault("answer", False)
+                ev.set()
+
+        threading.Thread(target=watch, name="stdin-control", daemon=True).start()
+
+    async def confirm(self, cmd, verdict) -> bool:
+        from .safety.gate import describe_command
+
+        event = threading.Event()
+        box: dict[str, bool] = {}
+        with self._lock:
+            self._next_id += 1
+            cid = self._next_id
+            self._waiting[cid] = (event, box)
+        payload = json.dumps({"id": cid, "command": describe_command(cmd), "reason": verdict.reason})
+        print(f"CONFIRM {payload}", flush=True)
+        try:
+            answered = await asyncio.to_thread(event.wait, 60)
+        finally:
+            with self._lock:
+                self._waiting.pop(cid, None)
+        return bool(answered and box.get("answer"))
+
+
+async def _unattended_confirm(_cmd, _verdict) -> bool:
+    """No human at the keyboard: deny at once instead of waiting 60 s."""
+    return False
 
 
 def exit_with_app(stdin=None) -> None:

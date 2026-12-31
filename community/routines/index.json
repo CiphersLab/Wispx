@@ -1,0 +1,22 @@
+{
+  "format": "wispx-community",
+  "version": 1,
+  "routines": [
+    {
+      "name": "Post a short update on LinkedIn",
+      "category": "Social media",
+      "description": "Write a brief LinkedIn feed post and pause at Post for approval.",
+      "author": "Wispx community",
+      "mode": "drive",
+      "task": "Open linkedin.com, start a new feed post, write a short three-sentence update about what the user is working on today, review it, and stop at the Post button to wait for confirmation before posting."
+    },
+    {
+      "name": "Summarize the current browser tab",
+      "category": "Browser",
+      "description": "Read the open web page and give a short summary without clicking anything.",
+      "author": "Wispx community",
+      "mode": "dry-run",
+      "task": "Look at the page currently open in the browser and summarize its main content in five bullet points. Do not click links, fill forms, or change anything."
+    }
+  ]
+}

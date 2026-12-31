@@ -1,16 +1,87 @@
-import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, shell, safeStorage } from 'electron'
-import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  screen,
+  shell,
+  safeStorage,
+  dialog,
+  powerMonitor,
+  nativeTheme
+} from 'electron'
+import { spawn, spawnSync, ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 
 const APP_ID = 'ai.wispx.app'
 const POPOVER_WIDTH = 420
 const POPOVER_HEIGHT = 640
+const MAX_CHAT_MESSAGES = 80
+const MAX_LOG_LINES = 200
 
 type ProviderType = 'demo' | 'opencode' | 'codex' | 'api' | 'local'
 type ApiProvider = 'openrouter' | 'openai' | 'anthropic' | 'gemini'
 type RunMode = 'dry-run' | 'drive' | 'background' | 'guide'
+
+interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  mode?: RunMode
+  status?: 'running' | 'done' | 'dry-run' | 'stopped' | 'error' | 'info'
+  log?: string[]
+  routine?: string
+  scheduled?: boolean
+  ts: number
+}
+
+interface PendingConfirm {
+  id: number
+  command: string
+  reason: string
+}
+
+interface ChatState {
+  messages: ChatMessage[]
+  running: boolean
+  stopping: boolean
+  paused: boolean
+  pendingConfirm: PendingConfirm | null
+}
+
+interface RoutineRow {
+  name: string
+  task: string
+  mode: string
+}
+
+interface TemplateRow {
+  id: string
+  title: string
+  category: string
+  description: string
+  task: string
+  vars: { key: string; label: string; placeholder?: string }[]
+  mode: string
+}
+
+type Repeat = 'once' | 'daily' | 'weekdays' | 'weekly'
+
+interface Schedule {
+  id: string
+  routine: string
+  at: string // local "YYYY-MM-DDTHH:mm"
+  repeat: Repeat
+  allowUnattended: boolean
+  lastRun?: number
+  nextRun?: number | null
+  missed?: boolean
+}
 
 interface StoredPrefs {
   providerType: ProviderType
@@ -20,7 +91,11 @@ interface StoredPrefs {
   decider: string
   encryptedKey?: string
   configured: boolean
+  startAtLogin?: boolean
+  theme?: ThemeChoice
 }
+
+type ThemeChoice = 'system' | 'dark' | 'light'
 
 const DEFAULT_PREFS: StoredPrefs = {
   providerType: 'demo',
@@ -28,8 +103,13 @@ const DEFAULT_PREFS: StoredPrefs = {
   apiProvider: 'openrouter',
   apiModel: 'anthropic/claude-haiku-5.5',
   decider: 'local',
-  configured: false
+  configured: false,
+  startAtLogin: true,
+  theme: 'system'
 }
+
+const SCHEDULE_GRACE_MS = 60 * 60 * 1000
+const COMMUNITY_INDEX_URL = 'https://raw.githubusercontent.com/CiphersLab/Wispx/main/community/routines/index.json'
 
 const API_DEFAULTS: Record<ApiProvider, { model: string; env: string; label: string }> = {
   openrouter: { model: 'anthropic/claude-haiku-5.5', env: 'OPENROUTER_API_KEY', label: 'OpenRouter' },
@@ -39,13 +119,25 @@ const API_DEFAULTS: Record<ApiProvider, { model: string; env: string; label: str
 }
 
 let popover: BrowserWindow | null = null
+let chatWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let activeRun: ChildProcessWithoutNullStreams | null = null
+let activeAssistantId: string | null = null
+let stoppingRun = false
+let pausedRun = false
+let pendingConfirm: PendingConfirm | null = null
+let stoppingTimer: NodeJS.Timeout | null = null
+let schedules: Schedule[] = []
+let schedulesLoaded = false
 let activeSpeech: ChildProcessWithoutNullStreams | null = null
 let activeBrain: ChildProcessWithoutNullStreams | null = null
 let brainPort = 0
 let brainStarting: Promise<{ ok: true; port: number } | { ok: false; error: string }> | null = null
 let prefsCache: StoredPrefs | null = null
+let popoverPinned = false
+let confirmCardOpen = false
+let chatMessages: ChatMessage[] = []
+let chatLoaded = false
 
 const SPEECH_MODELS = ['parakeet:v3', 'whisper:small', 'canary:180m-flash', 'whisper:turbo']
 
@@ -70,6 +162,7 @@ function loadPrefs(): StoredPrefs {
   // validate enums
   if (!['demo', 'opencode', 'codex', 'api', 'local'].includes(prefsCache.providerType)) prefsCache.providerType = 'demo'
   if (!['openrouter', 'openai', 'anthropic', 'gemini'].includes(prefsCache.apiProvider)) prefsCache.apiProvider = 'openrouter'
+  if (!['system', 'dark', 'light'].includes(prefsCache.theme ?? 'system')) prefsCache.theme = 'system'
   return prefsCache
 }
 
@@ -77,6 +170,307 @@ function savePrefs(prefs: StoredPrefs): void {
   prefsCache = prefs
   mkdirSync(app.getPath('userData'), { recursive: true })
   writeFileSync(prefsPath(), JSON.stringify(prefs, null, 2), { encoding: 'utf8' })
+}
+
+// ------------------------------------------------------------------ chat + runs
+function chatPath(): string {
+  return join(app.getPath('userData'), 'chat.json')
+}
+
+function ensureChatLoaded(): void {
+  if (chatLoaded) return
+  chatLoaded = true
+  try {
+    const raw = JSON.parse(readFileSync(chatPath(), 'utf8')) as unknown
+    if (Array.isArray(raw)) {
+      chatMessages = raw.filter(
+        (m): m is ChatMessage =>
+          Boolean(m) && typeof m === 'object' && typeof (m as ChatMessage).id === 'string' && typeof (m as ChatMessage).text === 'string'
+      )
+      for (const m of chatMessages) if (m.status === 'running') m.status = 'stopped'
+    }
+  } catch {
+    chatMessages = []
+  }
+}
+
+function saveChat(): void {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    writeFileSync(chatPath(), JSON.stringify(chatMessages.slice(-MAX_CHAT_MESSAGES), null, 1), { encoding: 'utf8' })
+  } catch {
+    /* chat history is best-effort */
+  }
+}
+
+function broadcast(channel: string, payload: unknown): void {
+  for (const win of [popover, chatWindow]) {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+  }
+}
+
+function chatState(): ChatState {
+  ensureChatLoaded()
+  return {
+    messages: chatMessages,
+    running: Boolean(activeRun),
+    stopping: stoppingRun,
+    paused: pausedRun,
+    pendingConfirm
+  }
+}
+
+function broadcastChat(): void {
+  broadcast('wispx:chat', chatState())
+}
+
+function noteMessage(text: string): void {
+  ensureChatLoaded()
+  chatMessages.push({ id: `i-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, role: 'assistant', text, status: 'info', ts: Date.now() })
+  chatMessages = chatMessages.slice(-MAX_CHAT_MESSAGES)
+  saveChat()
+  broadcastChat()
+}
+
+function beginRun(text: string, mode: RunMode, routine?: string, scheduled = false): string {
+  ensureChatLoaded()
+  const ts = Date.now()
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const assistantId = `a-${ts}-${suffix}`
+  pausedRun = false
+  pendingConfirm = null
+  chatMessages.push({ id: `u-${ts}-${suffix}`, role: 'user', text, mode, routine, scheduled, ts })
+  chatMessages.push({ id: assistantId, role: 'assistant', text: '', mode, status: 'running', log: [], ts: ts + 1 })
+  chatMessages = chatMessages.slice(-MAX_CHAT_MESSAGES)
+  activeAssistantId = assistantId
+  saveChat()
+  broadcastChat()
+  return assistantId
+}
+
+function currentAssistant(): ChatMessage | undefined {
+  return chatMessages.find((m) => m.id === activeAssistantId)
+}
+
+function appendRunLine(stream: 'stdout' | 'stderr', line: string): void {
+  if (stream === 'stdout' && line.startsWith('CONFIRM ')) {
+    try {
+      const data = JSON.parse(line.slice('CONFIRM '.length)) as { id?: unknown; command?: unknown; reason?: unknown }
+      if (typeof data.id === 'number') {
+        pendingConfirm = {
+          id: data.id,
+          command: String(data.command ?? '').slice(0, 300),
+          reason: String(data.reason ?? '').slice(0, 300)
+        }
+        broadcastChat()
+        return
+      }
+    } catch {
+      /* not a structured confirmation: keep it as a log line */
+    }
+  }
+  const msg = currentAssistant()
+  if (msg) msg.log = [...(msg.log ?? []), line].slice(-MAX_LOG_LINES)
+  broadcast('wispx:run-event', { type: 'line', stream, line })
+  broadcastChat()
+}
+
+function finishRun(code: number | null, error?: string): void {
+  if (stoppingTimer) {
+    clearTimeout(stoppingTimer)
+    stoppingTimer = null
+  }
+  const msg = currentAssistant()
+  if (msg && msg.status === 'running') {
+    const log = msg.log ?? []
+    const resultLine = [...log].reverse().find((l) => l.startsWith('result:'))
+    const failed = Boolean(error) || (code !== null && code !== 0)
+    if (failed) {
+      msg.status = 'stopped'
+      msg.text =
+        error ||
+        (resultLine ? resultLine.replace(/^result:\s*/, '') : code !== null ? `Stopped (exit ${code})` : 'Stopped')
+    } else if (msg.mode === 'dry-run') {
+      msg.status = 'dry-run'
+      msg.text = resultLine ? resultLine.replace(/^result:\s*/, '') : 'Dry run finished — nothing was clicked or typed.'
+    } else {
+      msg.status = 'done'
+      msg.text = resultLine ? resultLine.replace(/^result:\s*/, '') : 'Done.'
+    }
+  }
+  activeAssistantId = null
+  activeRun = null
+  stoppingRun = false
+  pausedRun = false
+  pendingConfirm = null
+  saveChat()
+  broadcastChat()
+  broadcast('wispx:run-event', { type: 'exit', code: code ?? -1, error })
+}
+
+/** Windows: child.kill() stops only the PyInstaller bootloader, not the real
+ * brain it started, so the whole process tree has to go. */
+function killTree(child: ChildProcessWithoutNullStreams): void {
+  const pid = child.pid
+  if (!pid) return
+  if (process.platform === 'win32') {
+    try {
+      spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 })
+    } catch {
+      /* already gone */
+    }
+  } else {
+    try {
+      child.kill('SIGKILL')
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+function requestStopRun(): void {
+  const child = activeRun
+  if (!child) return
+  stoppingRun = true
+  pausedRun = false
+  pendingConfirm = null
+  broadcastChat()
+  try {
+    child.stdin.write('stop\n')
+  } catch {
+    /* stdin gone: the tree kill below still stops it */
+  }
+  if (stoppingTimer) clearTimeout(stoppingTimer)
+  stoppingTimer = setTimeout(() => {
+    stoppingTimer = null
+    if (activeRun === child) killTree(child)
+  }, 2500)
+}
+
+function setPaused(on: boolean): boolean {
+  const child = activeRun
+  if (!child || stoppingRun) return pausedRun
+  try {
+    child.stdin.write(on ? 'pause\n' : 'resume\n')
+    pausedRun = on
+  } catch {
+    /* stdin gone */
+  }
+  broadcastChat()
+  return pausedRun
+}
+
+function answerConfirm(id: number, approve: boolean): boolean {
+  const child = activeRun
+  if (!child || !pendingConfirm || pendingConfirm.id !== id) return false
+  try {
+    child.stdin.write(`confirm ${id} ${approve ? 'yes' : 'no'}\n`)
+    pendingConfirm = null
+    broadcastChat()
+    return true
+  } catch {
+    return false
+  }
+}
+
+function runCliCommand(args: string[], timeoutMs = 15000, input?: string): Promise<{ code: number; out: string; err: string }> {
+  const cli = findCli()
+  if (!cli.path) return Promise.resolve({ code: -1, out: '', err: 'The Wispx brain executable was not found.' })
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(cli.path as string, args, { cwd: app.getPath('userData'), env, windowsHide: true })
+    } catch (err) {
+      resolve({ code: -1, out: '', err: (err as Error).message })
+      return
+    }
+    let out = ''
+    let errOut = ''
+    let settled = false
+    const finish = (code: number, error?: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ code, out, err: error ?? errOut })
+    }
+    const timer = setTimeout(() => {
+      killTree(child)
+      finish(-1, 'Timed out')
+    }, timeoutMs)
+    try {
+      child.stdin.end(input ?? '')
+    } catch {
+      /* stdin already closed */
+    }
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => (out += chunk))
+    child.stderr.on('data', (chunk: string) => (errOut += chunk))
+    child.on('error', (err) => finish(-1, err.message))
+    child.on('close', (code) => finish(code ?? -1))
+  })
+}
+
+async function designSend(messages: unknown, draft: unknown): Promise<{ ok: boolean; message?: string; ready?: boolean; draft?: unknown; error?: string }> {
+  const payload = JSON.stringify({ messages: Array.isArray(messages) ? messages.slice(-16) : [], draft: draft ?? null })
+  const res = await runCliCommand(['design', '--json'], 100000, payload)
+  try {
+    const data = JSON.parse(res.out) as { ok?: boolean; message?: string; ready?: boolean; draft?: unknown; error?: string }
+    if (data.ok) {
+      return { ok: true, message: String(data.message ?? ''), ready: Boolean(data.ready), draft: data.draft ?? null }
+    }
+    return { ok: false, error: data.error || 'The task designer could not answer' }
+  } catch {
+    return { ok: false, error: (res.err || res.out || 'The task designer could not answer').trim().slice(-300) }
+  }
+}
+
+function designerPath(): string {
+  return join(app.getPath('userData'), 'designer.json')
+}
+
+function designerGet(): { messages: unknown[]; draft: unknown } {
+  try {
+    const raw = JSON.parse(readFileSync(designerPath(), 'utf8')) as { messages?: unknown; draft?: unknown }
+    return { messages: Array.isArray(raw.messages) ? raw.messages.slice(-16) : [], draft: raw.draft ?? null }
+  } catch {
+    return { messages: [], draft: null }
+  }
+}
+
+function designerSave(payload: { messages?: unknown; draft?: unknown }): boolean {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    writeFileSync(
+      designerPath(),
+      JSON.stringify({ messages: Array.isArray(payload.messages) ? payload.messages.slice(-16) : [], draft: payload.draft ?? null }, null, 1),
+      { encoding: 'utf8' }
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function routinesCommand(args: string[]): Promise<{ ok: boolean; routines: RoutineRow[]; error?: string }> {
+  const res = await runCliCommand(['routines', '--json', ...args])
+  try {
+    const data = JSON.parse(res.out) as { ok?: boolean; routines?: unknown; error?: unknown }
+    const rows = Array.isArray(data.routines) ? data.routines : []
+    const routines = rows
+      .filter(
+        (r): r is RoutineRow =>
+          Boolean(r) && typeof r === 'object' && typeof (r as RoutineRow).name === 'string' && typeof (r as RoutineRow).task === 'string'
+      )
+      .map((r) => ({ name: r.name, task: r.task, mode: typeof r.mode === 'string' ? r.mode : 'drive' }))
+    if (data.ok === false) {
+      return { ok: false, routines, error: typeof data.error === 'string' ? data.error : 'Could not update routines' }
+    }
+    return { ok: true, routines }
+  } catch {
+    return { ok: false, routines: [], error: (res.err || res.out || 'Could not read routines').trim().slice(-300) }
+  }
 }
 
 function encryptKey(key: string): string {
@@ -190,8 +584,35 @@ function publicState() {
       configured: prefs.configured,
       keyStored: Boolean(prefs.encryptedKey),
       providerSpec: providerSpec(prefs),
-      providerLabel: providerLabel(prefs)
+      providerLabel: providerLabel(prefs),
+      startAtLogin: prefs.startAtLogin !== false,
+      theme: prefs.theme ?? 'system'
     }
+  }
+}
+
+function themeState(): { theme: ThemeChoice; resolved: 'dark' | 'light' } {
+  const theme = loadPrefs().theme ?? 'system'
+  return { theme, resolved: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' }
+}
+
+function broadcastTheme(): void {
+  broadcast('wispx:theme', themeState())
+}
+
+function applyTheme(theme: ThemeChoice): void {
+  nativeTheme.themeSource = theme
+  const resolved = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  if (chatWindow && !chatWindow.isDestroyed()) chatWindow.setBackgroundColor(resolved === 'dark' ? '#0a0f22' : '#f2f5fd')
+  broadcastTheme()
+}
+
+function applyLoginItem(enabled: boolean): void {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return
+  try {
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] })
+  } catch {
+    /* best effort: a locked-down machine may refuse the login item */
   }
 }
 
@@ -237,7 +658,9 @@ function createPopover(): BrowserWindow {
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   win.on('blur', () => {
-    if (!win.webContents.isDevToolsOpened()) win.hide()
+    if (win.webContents.isDevToolsOpened()) return
+    if (activeRun || confirmCardOpen || popoverPinned) return
+    win.hide()
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
@@ -271,6 +694,71 @@ function togglePopover(): void {
   else showPopover()
 }
 
+function chatBoundsPath(): string {
+  return join(app.getPath('userData'), 'chat-window.json')
+}
+
+function createChatWindow(): BrowserWindow {
+  let bounds: { x?: number; y?: number; width?: number; height?: number } = {}
+  try {
+    bounds = JSON.parse(readFileSync(chatBoundsPath(), 'utf8')) as typeof bounds
+  } catch {
+    bounds = {}
+  }
+  const win = new BrowserWindow({
+    width: typeof bounds.width === 'number' && bounds.width >= 720 ? bounds.width : 1000,
+    height: typeof bounds.height === 'number' && bounds.height >= 520 ? bounds.height : 720,
+    ...(typeof bounds.x === 'number' && typeof bounds.y === 'number' ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: 720,
+    minHeight: 520,
+    show: false,
+    frame: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0f22' : '#f2f5fd',
+    title: 'Wispx',
+    icon: resourcePath('icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) {
+    void win.loadURL(`${devUrl}?window=chat`)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { query: { window: 'chat' } })
+  }
+  win.once('ready-to-show', () => win.show())
+  win.on('close', () => {
+    try {
+      mkdirSync(app.getPath('userData'), { recursive: true })
+      writeFileSync(chatBoundsPath(), JSON.stringify(win.getBounds()), { encoding: 'utf8' })
+    } catch {
+      /* window bounds are best-effort */
+    }
+  })
+  win.on('closed', () => {
+    chatWindow = null
+  })
+  return win
+}
+
+function openChatWindow(): void {
+  if (!chatWindow || chatWindow.isDestroyed()) chatWindow = createChatWindow()
+  else {
+    if (chatWindow.isMinimized()) chatWindow.restore()
+    chatWindow.show()
+    chatWindow.focus()
+  }
+  if (popover && popover.isVisible()) popover.hide()
+}
+
 function createTray(): void {
   const icon = nativeImage.createFromPath(resourcePath('icon.png')).resize({ width: 16, height: 16 })
   tray = new Tray(icon)
@@ -278,6 +766,7 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Ask Wispx', click: showPopover },
+      { label: 'Open chat window', click: openChatWindow },
       { type: 'separator' },
       { label: 'Quit Wispx', click: () => app.quit() }
     ])
@@ -299,7 +788,13 @@ function cleanDecider(_value: unknown): string {
   return 'local'
 }
 
-function buildRunArgs(prefs: StoredPrefs, text: string, mode: RunMode, confirmLive: boolean): string[] {
+function buildRunArgs(
+  prefs: StoredPrefs,
+  text: string,
+  mode: RunMode,
+  confirmLive: boolean,
+  noConfirm = false
+): string[] {
   const spec = providerSpec(prefs)
   if (!spec) throw new Error('Choose a provider in Settings first.')
   const args = ['run', '--text', text, '--provider', spec, '--decider', cleanDecider(prefs.decider)]
@@ -311,6 +806,7 @@ function buildRunArgs(prefs: StoredPrefs, text: string, mode: RunMode, confirmLi
   } else {
     throw new Error('Background and Guide modes need the native desktop client and are coming soon. Use Dry run or Drive.')
   }
+  if (noConfirm) args.push('--no-confirm')
   return args
 }
 
@@ -328,11 +824,7 @@ function stopBrain(): void {
   if (activeBrain) {
     const brain = activeBrain
     activeBrain = null
-    try {
-      brain.kill()
-    } catch {
-      /* already gone */
-    }
+    killTree(brain)
   }
   brainPort = 0
 }
@@ -392,11 +884,7 @@ async function ensureBrain(prefs: StoredPrefs): Promise<{ ok: true; port: number
         resolve(result)
       }
       const timer = setTimeout(() => {
-        try {
-          child.kill()
-        } catch {
-          /* already gone */
-        }
+        killTree(child)
         finish({
           ok: false,
           error: `The Wispx brain server did not start in time.${errTail.trim() ? ` ${errTail.trim().slice(-300)}` : ''}`
@@ -443,10 +931,430 @@ async function ensureBrain(prefs: StoredPrefs): Promise<{ ok: true; port: number
   }
 }
 
+// ------------------------------------------------------------------ launcher
+async function launchRun(payload: {
+  text: string
+  mode: RunMode
+  confirmLive?: boolean
+  routine?: string
+  scheduled?: boolean
+  allowUnattended?: boolean
+}): Promise<{ ok: boolean; error?: string }> {
+  const text = payload.text.trim()
+  if (!text) return { ok: false, error: 'Ask Wispx something first' }
+  if (text.length > 4000) return { ok: false, error: 'That request is too long' }
+  const mode = payload.mode
+  const confirmLive = payload.confirmLive === true
+  const routine = payload.routine && payload.routine.trim() ? payload.routine.trim().slice(0, 80) : undefined
+  const scheduled = payload.scheduled === true
+  if (activeRun) return { ok: false, error: 'Wispx is already working on a task' }
+  const prefs = loadPrefs()
+  const maxLine = 4000
+
+  const wire = (child: ChildProcessWithoutNullStreams) => {
+    const wireStream = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
+      let buf = ''
+      stream.setEncoding('utf8')
+      stream.on('data', (chunk: string) => {
+        buf += chunk
+        let idx: number
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).replace(/\r$/, '').slice(0, maxLine)
+          buf = buf.slice(idx + 1)
+          appendRunLine(name, line)
+        }
+        if (buf.length > maxLine) buf = buf.slice(-maxLine)
+      })
+      stream.on('end', () => {
+        if (buf.trim()) appendRunLine(name, buf.trim().slice(0, maxLine))
+      })
+    }
+    wireStream(child.stdout, 'stdout')
+    wireStream(child.stderr, 'stderr')
+    child.on('error', (err) => {
+      if (activeRun === child) finishRun(-1, err.message)
+      else broadcast('wispx:run-event', { type: 'exit', code: -1, error: err.message })
+    })
+    child.on('close', (code) => {
+      if (activeRun === child) finishRun(code)
+      else broadcast('wispx:run-event', { type: 'exit', code: code ?? -1 })
+    })
+  }
+
+  if (mode === 'background' || mode === 'guide') {
+    const native = findNative()
+    if (!native.path) {
+      return {
+        ok: false,
+        error: 'Background and Guide need the native Rust client (wispx-windows.exe), which is not included in this build.'
+      }
+    }
+    const brain = await ensureBrain(prefs)
+    if (!brain.ok) return { ok: false, error: brain.error }
+    if (activeRun) return { ok: false, error: 'Wispx is already working on a task' }
+    const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    const cwd = app.getPath('userData')
+    mkdirSync(cwd, { recursive: true })
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(
+        native.path,
+        ['--brain', `ws://127.0.0.1:${brain.port}/v1/session`, '--mode', mode, '--text', text, '--seconds', '120'],
+        { cwd, env, windowsHide: true }
+      )
+    } catch (err) {
+      return { ok: false, error: `Could not start the native client: ${(err as Error).message}` }
+    }
+    beginRun(text, mode, routine, scheduled)
+    activeRun = child
+    stoppingRun = false
+    wire(child)
+    return { ok: true }
+  }
+
+  const cli = findCli()
+  if (!cli.path) {
+    return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app or build the brain bundle.' }
+  }
+  let args: string[]
+  try {
+    args = buildRunArgs(prefs, text, mode, confirmLive, scheduled && payload.allowUnattended === true)
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+  const built = buildEnv(prefs)
+  if (built.error) return { ok: false, error: built.error }
+  const env: NodeJS.ProcessEnv = { ...built.env, WISPX_STOP_ON_STDIN: '1' }
+  if (scheduled) env.WISPX_UNATTENDED = '1'
+  const cwd = app.getPath('userData')
+  mkdirSync(cwd, { recursive: true })
+  let child: ChildProcessWithoutNullStreams
+  try {
+    child = spawn(cli.path, args, { cwd, env, windowsHide: true })
+  } catch (err) {
+    return { ok: false, error: `Could not start Wispx: ${(err as Error).message}` }
+  }
+  beginRun(text, mode, routine, scheduled)
+  activeRun = child
+  stoppingRun = false
+  wire(child)
+  return { ok: true }
+}
+
+// ------------------------------------------------------- templates, share, hub
+async function templatesCommand(): Promise<{ ok: boolean; templates: TemplateRow[]; error?: string }> {
+  const res = await runCliCommand(['routines', '--json', 'templates'])
+  try {
+    const data = JSON.parse(res.out) as { ok?: boolean; templates?: unknown }
+    const rows = Array.isArray(data.templates) ? data.templates : []
+    const templates = rows
+      .filter((t): t is Record<string, unknown> => Boolean(t) && typeof t === 'object' && typeof (t as { task?: unknown }).task === 'string')
+      .map((t) => ({
+        id: String(t.id ?? ''),
+        title: String(t.title ?? t.name ?? 'Template'),
+        category: String(t.category ?? 'Other'),
+        description: String(t.description ?? ''),
+        task: String(t.task),
+        vars: Array.isArray(t.vars)
+          ? (t.vars as { key?: unknown; label?: unknown; placeholder?: unknown }[])
+              .filter((v) => v && typeof v.key === 'string')
+              .map((v) => ({
+                key: String(v.key),
+                label: String(v.label ?? v.key),
+                placeholder: typeof v.placeholder === 'string' ? v.placeholder : ''
+              }))
+          : [],
+        mode: typeof t.mode === 'string' ? t.mode : 'drive'
+      }))
+    if (!templates.length) return { ok: false, templates: [], error: res.err.trim() || 'No templates found' }
+    return { ok: true, templates }
+  } catch {
+    return { ok: false, templates: [], error: (res.err || res.out || 'Could not read templates').trim().slice(-300) }
+  }
+}
+
+async function communityList(): Promise<{ ok: boolean; routines: TemplateRow[]; error?: string }> {
+  try {
+    const res = await fetch(COMMUNITY_INDEX_URL, { signal: AbortSignal.timeout(8000) })
+    if (!res.ok) return { ok: false, routines: [], error: `Community catalog returned HTTP ${res.status}` }
+    const data = (await res.json()) as { routines?: unknown }
+    const rows = Array.isArray(data.routines) ? data.routines : []
+    const routines = rows
+      .filter(
+        (r): r is Record<string, unknown> =>
+          Boolean(r) &&
+          typeof r === 'object' &&
+          typeof (r as { task?: unknown }).task === 'string' &&
+          typeof (r as { name?: unknown }).name === 'string'
+      )
+      .slice(0, 100)
+      .map((r) => ({
+        id: `community-${String(r.name)}`,
+        title: String(r.name).slice(0, 60),
+        category: String(r.category ?? 'Community').slice(0, 40),
+        description: String(r.description ?? '').slice(0, 300),
+        task: String(r.task).slice(0, 500),
+        vars: [],
+        mode: r.mode === 'dry-run' ? 'dry-run' : 'drive'
+      }))
+    return { ok: true, routines }
+  } catch (err) {
+    return { ok: false, routines: [], error: (err as Error).message || 'Community catalog is not reachable right now' }
+  }
+}
+
+function dialogParent(): BrowserWindow | undefined {
+  if (chatWindow && !chatWindow.isDestroyed()) return chatWindow
+  if (popover && !popover.isDestroyed()) return popover
+  return undefined
+}
+
+async function shareSave(row: Record<string, unknown>): Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }> {
+  const name = typeof row.name === 'string' ? row.name.trim().slice(0, 60) : ''
+  const task = typeof row.task === 'string' ? row.task.trim().slice(0, 500) : ''
+  if (!name || !task) return { ok: false, error: 'Routine needs a name and a task' }
+  const doc = { format: 'wispx-routine', version: 1, name, task, mode: row.mode === 'dry-run' ? 'dry-run' : 'drive' }
+  const picked = await dialog.showSaveDialog(dialogParent() as BrowserWindow, {
+    title: 'Share routine',
+    defaultPath: `${name.replace(/[^\w\- ]+/g, '').trim() || 'routine'}.wispx.json`,
+    filters: [{ name: 'Wispx routine', extensions: ['json'] }]
+  })
+  if (picked.canceled || !picked.filePath) return { ok: false, canceled: true }
+  try {
+    writeFileSync(picked.filePath, JSON.stringify(doc, null, 1), { encoding: 'utf8' })
+    return { ok: true, path: picked.filePath }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+async function shareOpen(): Promise<{ ok: boolean; text?: string; error?: string }> {
+  const picked = await dialog.showOpenDialog(dialogParent() as BrowserWindow, {
+    title: 'Import routine',
+    filters: [{ name: 'Wispx routine', extensions: ['json'] }],
+    properties: ['openFile']
+  })
+  if (picked.canceled || !picked.filePaths[0]) return { ok: false }
+  try {
+    const file = picked.filePaths[0]
+    const stat = statSync(file)
+    if (stat.size > 16 * 1024) return { ok: false, error: 'That file is too large to be a routine share file' }
+    return { ok: true, text: readFileSync(file, 'utf8') }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// ------------------------------------------------------------------ schedules
+function schedulesPath(): string {
+  return join(app.getPath('userData'), 'schedules.json')
+}
+
+function ensureSchedulesLoaded(): void {
+  if (schedulesLoaded) return
+  schedulesLoaded = true
+  try {
+    const raw = JSON.parse(readFileSync(schedulesPath(), 'utf8')) as unknown
+    schedules = Array.isArray(raw)
+      ? raw.filter(
+          (s): s is Schedule =>
+            Boolean(s) &&
+            typeof s === 'object' &&
+            typeof (s as Schedule).id === 'string' &&
+            typeof (s as Schedule).routine === 'string' &&
+            typeof (s as Schedule).at === 'string'
+        )
+      : []
+  } catch {
+    schedules = []
+  }
+}
+
+function saveSchedules(): void {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    writeFileSync(schedulesPath(), JSON.stringify(schedules, null, 1), { encoding: 'utf8' })
+  } catch {
+    /* best effort */
+  }
+}
+
+function parseAtLocal(at: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec((at || '').trim())
+  if (!m) return null
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0, 0)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+function nextOccurrence(s: Schedule, from: number): number | null {
+  const base = parseAtLocal(s.at)
+  if (!base) return null
+  const startMs = base.getTime()
+  if (s.repeat === 'once') return startMs > from ? startMs : null
+  if (startMs > from) return startMs
+  let d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), base.getHours(), base.getMinutes(), 0, 0)
+  if (d.getTime() <= from) d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, base.getHours(), base.getMinutes(), 0, 0)
+  for (let guard = 0; guard < 800; guard++) {
+    const day = d.getDay()
+    const ok =
+      s.repeat === 'daily' ||
+      (s.repeat === 'weekdays' && day >= 1 && day <= 5) ||
+      (s.repeat === 'weekly' && day === base.getDay())
+    if (ok) return d.getTime()
+    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, base.getHours(), base.getMinutes(), 0, 0)
+  }
+  return null
+}
+
+function scheduleViews() {
+  ensureSchedulesLoaded()
+  const now = Date.now()
+  return schedules.map((s) => ({
+    id: s.id,
+    routine: s.routine,
+    at: s.at,
+    repeat: s.repeat,
+    allowUnattended: Boolean(s.allowUnattended),
+    nextRun: s.nextRun ?? (s.repeat === 'once' && s.lastRun ? null : nextOccurrence(s, now)),
+    lastRun: s.lastRun ?? null,
+    missed: Boolean(s.missed),
+    done: s.repeat === 'once' && Boolean(s.lastRun) && !s.missed
+  }))
+}
+
+async function saveSchedulePayload(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string; schedules?: unknown }> {
+  ensureSchedulesLoaded()
+  const id =
+    typeof payload.id === 'string' && payload.id ? payload.id : `s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  const routine = typeof payload.routine === 'string' ? payload.routine.trim().slice(0, 60) : ''
+  const at = typeof payload.at === 'string' ? payload.at.trim() : ''
+  const repeat = (['once', 'daily', 'weekdays', 'weekly'] as const).includes(payload.repeat as Repeat)
+    ? (payload.repeat as Repeat)
+    : null
+  if (!routine) return { ok: false, error: 'Choose a routine to schedule' }
+  const atDate = parseAtLocal(at)
+  if (!atDate) return { ok: false, error: 'Pick a valid date and time' }
+  if (!repeat) return { ok: false, error: 'Unknown repeat option' }
+  const now = Date.now()
+  if (repeat === 'once' && atDate.getTime() <= now) return { ok: false, error: 'Pick a future date and time' }
+  const list = await routinesCommand(['list'])
+  if (!list.ok || !list.routines.some((r) => r.name.toLowerCase() === routine.toLowerCase())) {
+    return { ok: false, error: `No routine named "${routine}"` }
+  }
+  const entry: Schedule = { id, routine, at, repeat, allowUnattended: payload.allowUnattended === true }
+  const next = nextOccurrence(entry, now)
+  if (next === null) return { ok: false, error: 'That time is in the past' }
+  entry.nextRun = next
+  const idx = schedules.findIndex((s) => s.id === id)
+  if (idx >= 0) schedules[idx] = entry
+  else schedules.push(entry)
+  saveSchedules()
+  return { ok: true, schedules: scheduleViews() }
+}
+
+let scheduleBusy = false
+
+async function schedulerTick(): Promise<void> {
+  if (scheduleBusy) return
+  scheduleBusy = true
+  try {
+    ensureSchedulesLoaded()
+    const now = Date.now()
+    let changed = false
+    for (const s of [...schedules]) {
+      if (s.nextRun == null) {
+        if (s.repeat === 'once' && s.lastRun) continue
+        s.nextRun = nextOccurrence(s, now)
+        changed = true
+      }
+      if (s.nextRun == null || s.nextRun > now) continue
+      const due = s.nextRun
+      const late = now - due
+      s.lastRun = now
+      s.missed = late > SCHEDULE_GRACE_MS
+      if (s.repeat === 'once') s.nextRun = null
+      else s.nextRun = nextOccurrence(s, now)
+      changed = true
+      saveSchedules()
+      if (s.missed) {
+        noteMessage(`Scheduled "${s.routine}" was missed (due ${new Date(due).toLocaleString()}).`)
+        continue
+      }
+      if (activeRun) {
+        noteMessage(`Scheduled "${s.routine}" skipped: Wispx was already working on a task.`)
+        continue
+      }
+      const list = await routinesCommand(['list'])
+      const routine = list.ok ? list.routines.find((r) => r.name.toLowerCase() === s.routine.toLowerCase()) : undefined
+      if (!routine) {
+        noteMessage(`Scheduled "${s.routine}" skipped: the routine no longer exists.`)
+        continue
+      }
+      const started = await launchRun({
+        text: routine.task,
+        mode: 'drive',
+        confirmLive: true,
+        routine: routine.name,
+        scheduled: true,
+        allowUnattended: s.allowUnattended
+      })
+      if (!started.ok) noteMessage(`Scheduled "${s.routine}" could not start: ${started.error ?? 'unknown error'}`)
+    }
+    if (changed) saveSchedules()
+  } finally {
+    scheduleBusy = false
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('wispx:app-info', () => publicState())
 
   ipcMain.on('wispx:hide', () => popover?.hide())
+
+  ipcMain.handle('wispx:open-chat', () => {
+    openChatWindow()
+    return true
+  })
+
+  ipcMain.handle('wispx:chat-get', () => chatState())
+
+  ipcMain.handle('wispx:chat-clear', () => {
+    if (activeRun) return false
+    ensureChatLoaded()
+    chatMessages = []
+    saveChat()
+    broadcastChat()
+    return true
+  })
+
+  ipcMain.on('wispx:set-confirming', (_event, on: unknown) => {
+    confirmCardOpen = Boolean(on)
+  })
+
+  ipcMain.handle('wispx:get-pin', () => popoverPinned)
+
+  ipcMain.handle('wispx:set-pin', (_event, on: unknown) => {
+    popoverPinned = Boolean(on)
+    broadcast('wispx:pin', popoverPinned)
+    return popoverPinned
+  })
+
+  ipcMain.handle('wispx:routines-list', () => routinesCommand(['list']))
+
+  ipcMain.handle('wispx:routines-add', (_event, payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>
+    const name = typeof p.name === 'string' ? p.name.trim() : ''
+    const task = typeof p.task === 'string' ? p.task.trim() : ''
+    const mode = p.mode === 'dry-run' ? 'dry-run' : 'drive'
+    if (!name || !task) return { ok: false, routines: [], error: 'Routine needs a name and a task' }
+    return routinesCommand(['add', name, task, '--mode', mode])
+  })
+
+  ipcMain.handle('wispx:routines-remove', (_event, rawName: unknown) => {
+    const name = typeof rawName === 'string' ? rawName.trim() : ''
+    if (!name) return { ok: false, routines: [], error: 'Routine name is empty' }
+    return routinesCommand(['remove', name])
+  })
 
   ipcMain.handle('wispx:open-external', (_event, url: unknown) => {
     if (typeof url === 'string' && url.startsWith('https://')) return shell.openExternal(url)
@@ -471,7 +1379,9 @@ function registerIpc(): void {
       apiModel: typeof p.apiModel === 'string' ? p.apiModel.trim().slice(0, 200) : previous.apiModel,
       decider: 'local',
       encryptedKey: previous.encryptedKey,
-      configured: true
+      configured: true,
+      startAtLogin: previous.startAtLogin !== false,
+      theme: previous.theme ?? 'system'
     }
     if (providerType === 'api') {
       const key = typeof p.apiKey === 'string' ? p.apiKey.trim() : ''
@@ -488,146 +1398,92 @@ function registerIpc(): void {
     return publicState()
   })
 
-  ipcMain.handle('wispx:run', async (event, payload: unknown) => {
+  ipcMain.handle('wispx:run', (_event, payload: unknown) => {
     const p = (payload ?? {}) as Record<string, unknown>
-    const text = typeof p.text === 'string' ? p.text.trim() : ''
-    if (!text) throw new Error('Ask Wispx something first')
-    if (text.length > 4000) throw new Error('That request is too long')
     const mode = (typeof p.mode === 'string' ? p.mode : 'dry-run') as RunMode
-    const confirmLive = p.confirmLive === true
-    if (activeRun) throw new Error('Wispx is already working on a task')
-    const prefs = loadPrefs()
-    const sender = event.sender
-
-    if (mode === 'background' || mode === 'guide') {
-      const native = findNative()
-      if (!native.path) {
-        return {
-          ok: false,
-          error: 'Background and Guide need the native Rust client (wispx-windows.exe), which is not included in this build.'
-        }
-      }
-      const brain = await ensureBrain(prefs)
-      if (!brain.ok) return { ok: false, error: brain.error }
-      if (activeRun) return { ok: false, error: 'Wispx is already working on a task' }
-      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
-      const cwd = app.getPath('userData')
-      mkdirSync(cwd, { recursive: true })
-      let child: ChildProcessWithoutNullStreams
-      try {
-        child = spawn(
-          native.path,
-          [
-            '--brain',
-            `ws://127.0.0.1:${brain.port}/v1/session`,
-            '--mode',
-            mode,
-            '--text',
-            text,
-            '--seconds',
-            '120'
-          ],
-          { cwd, env, windowsHide: true }
-        )
-      } catch (err) {
-        return { ok: false, error: `Could not start the native client: ${(err as Error).message}` }
-      }
-      activeRun = child
-      const maxLine = 4000
-      const wire = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
-        let buf = ''
-        stream.setEncoding('utf8')
-        stream.on('data', (chunk: string) => {
-          buf += chunk
-          let idx: number
-          while ((idx = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, idx).replace(/\r$/, '').slice(0, maxLine)
-            buf = buf.slice(idx + 1)
-            if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line })
-          }
-          if (buf.length > maxLine) buf = buf.slice(-maxLine)
-        })
-        stream.on('end', () => {
-          if (buf.trim() && !sender.isDestroyed()) {
-            sender.send('wispx:run-event', { type: 'line', stream: name, line: buf.trim().slice(0, maxLine) })
-          }
-        })
-      }
-      wire(child.stdout, 'stdout')
-      wire(child.stderr, 'stderr')
-      child.on('error', (err) => {
-        if (activeRun === child) activeRun = null
-        if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: -1, error: err.message })
-      })
-      child.on('close', (code) => {
-        if (activeRun === child) activeRun = null
-        if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: code ?? -1 })
-      })
-      return { ok: true }
-    }
-
-    const cli = findCli()
-    if (!cli.path) {
-      return { ok: false, error: 'The Wispx brain executable was not found. Reinstall the app or build the brain bundle.' }
-    }
-    let args: string[]
-    try {
-      args = buildRunArgs(prefs, text, mode, confirmLive)
-    } catch (err) {
-      return { ok: false, error: (err as Error).message }
-    }
-    const built = buildEnv(prefs)
-    if (built.error) return { ok: false, error: built.error }
-    const env = built.env
-    const cwd = app.getPath('userData')
-    mkdirSync(cwd, { recursive: true })
-    let child: ChildProcessWithoutNullStreams
-    try {
-      child = spawn(cli.path, args, { cwd, env, windowsHide: true })
-    } catch (err) {
-      return { ok: false, error: `Could not start Wispx: ${(err as Error).message}` }
-    }
-    activeRun = child
-    const maxLine = 4000
-    const wire = (stream: NodeJS.ReadableStream, name: 'stdout' | 'stderr') => {
-      let buf = ''
-      stream.setEncoding('utf8')
-      stream.on('data', (chunk: string) => {
-        buf += chunk
-        let idx: number
-        while ((idx = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, idx).replace(/\r$/, '').slice(0, maxLine)
-          buf = buf.slice(idx + 1)
-          if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line })
-        }
-        if (buf.length > maxLine) buf = buf.slice(-maxLine)
-      })
-      stream.on('end', () => {
-        if (buf.trim() && !sender.isDestroyed()) sender.send('wispx:run-event', { type: 'line', stream: name, line: buf.trim().slice(0, maxLine) })
-      })
-    }
-    wire(child.stdout, 'stdout')
-    wire(child.stderr, 'stderr')
-    child.on('error', (err) => {
-      activeRun = null
-      if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: -1, error: err.message })
+    return launchRun({
+      text: typeof p.text === 'string' ? p.text : '',
+      mode,
+      confirmLive: p.confirmLive === true,
+      routine: typeof p.routine === 'string' ? p.routine : undefined
     })
-    child.on('close', (code) => {
-      activeRun = null
-      if (!sender.isDestroyed()) sender.send('wispx:run-event', { type: 'exit', code: code ?? -1 })
-    })
-    return { ok: true }
   })
 
   ipcMain.handle('wispx:cancel-run', () => {
-    if (activeRun) {
-      try {
-        activeRun.kill()
-      } catch {
-        /* already gone */
-      }
-    }
+    requestStopRun()
     return true
+  })
+
+  ipcMain.handle('wispx:set-paused', (_event, on: unknown) => setPaused(Boolean(on)))
+
+  ipcMain.handle('wispx:confirm', (_event, payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>
+    const id = typeof p.id === 'number' ? p.id : -1
+    return answerConfirm(id, p.approve === true)
+  })
+
+  ipcMain.handle('wispx:set-startup', (_event, on: unknown) => {
+    const previous = loadPrefs()
+    const enabled = Boolean(on)
+    savePrefs({ ...previous, startAtLogin: enabled })
+    applyLoginItem(enabled)
+    return publicState()
+  })
+
+  ipcMain.handle('wispx:set-theme', (_event, raw: unknown) => {
+    const theme: ThemeChoice = raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system'
+    const previous = loadPrefs()
+    savePrefs({ ...previous, theme })
+    applyTheme(theme)
+    return publicState()
+  })
+
+  ipcMain.handle('wispx:design-send', (_event, payload: unknown) => {
+    const p = (payload ?? {}) as Record<string, unknown>
+    return designSend(p.messages, p.draft)
+  })
+
+  ipcMain.handle('wispx:designer-get', () => designerGet())
+
+  ipcMain.handle('wispx:designer-save', (_event, payload: unknown) =>
+    designerSave((payload ?? {}) as Record<string, unknown>)
+  )
+
+  ipcMain.handle('wispx:templates', () => templatesCommand())
+  ipcMain.handle('wispx:community-list', () => communityList())
+  ipcMain.handle('wispx:share-save', (_event, row: unknown) =>
+    shareSave((row ?? {}) as Record<string, unknown>)
+  )
+  ipcMain.handle('wispx:share-open', () => shareOpen())
+
+  ipcMain.handle('wispx:schedules-list', () => {
+    ensureSchedulesLoaded()
+    return { ok: true, schedules: scheduleViews() }
+  })
+
+  ipcMain.handle('wispx:schedules-save', (_event, payload: unknown) =>
+    saveSchedulePayload((payload ?? {}) as Record<string, unknown>)
+  )
+
+  ipcMain.handle('wispx:schedules-remove', (_event, rawId: unknown) => {
+    ensureSchedulesLoaded()
+    const id = typeof rawId === 'string' ? rawId : ''
+    const before = schedules.length
+    schedules = schedules.filter((s) => s.id !== id)
+    if (schedules.length !== before) saveSchedules()
+    return { ok: schedules.length !== before, schedules: scheduleViews() }
+  })
+
+  ipcMain.handle('wispx:schedules-run-now', async (_event, rawId: unknown) => {
+    ensureSchedulesLoaded()
+    const id = typeof rawId === 'string' ? rawId : ''
+    const sched = schedules.find((s) => s.id === id)
+    if (!sched) return { ok: false, error: 'That schedule no longer exists' }
+    if (activeRun) return { ok: false, error: 'Wispx is already working on a task' }
+    const list = await routinesCommand(['list'])
+    const routine = list.ok ? list.routines.find((r) => r.name.toLowerCase() === sched.routine.toLowerCase()) : undefined
+    if (!routine) return { ok: false, error: `No routine named "${sched.routine}"` }
+    return launchRun({ text: routine.task, mode: 'drive', confirmLive: true, routine: routine.name })
   })
 
   ipcMain.handle('wispx:speech-install', (event, rawModel: unknown) => {
@@ -741,11 +1597,7 @@ function registerIpc(): void {
         resolve(result)
       }
       const timer = setTimeout(() => {
-        try {
-          child.kill()
-        } catch {
-          /* already gone */
-        }
+        killTree(child)
         finish({ ok: false, models: [], error: 'Timed out loading OpenCode models' })
       }, 25000)
       child.stdout.setEncoding('utf8')
@@ -771,11 +1623,8 @@ function registerIpc(): void {
 
   ipcMain.handle('wispx:speech-cancel', () => {
     if (activeSpeech) {
-      try {
-        activeSpeech.kill()
-      } catch {
-        /* already gone */
-      }
+      killTree(activeSpeech)
+      activeSpeech = null
     }
     return true
   })
@@ -792,14 +1641,32 @@ if (!gotLock) {
     popover = createPopover()
     createTray()
     registerShortcuts()
+    applyLoginItem(loadPrefs().startAtLogin !== false)
+    applyTheme(loadPrefs().theme ?? 'system')
+    nativeTheme.on('updated', () => broadcastTheme())
+    void schedulerTick()
+    setInterval(() => void schedulerTick(), 15000)
+    powerMonitor.on('resume', () => {
+      setTimeout(() => void schedulerTick(), 2000)
+    })
   })
   app.on('activate', showPopover)
   app.on('window-all-closed', () => {})
   app.on('before-quit', () => {
     globalShortcut.unregisterAll()
     tray?.destroy()
-    if (activeRun) activeRun.kill()
-    if (activeSpeech) activeSpeech.kill()
+    if (stoppingTimer) clearTimeout(stoppingTimer)
+    if (activeRun) {
+      try {
+        activeRun.stdin.write('stop\n')
+      } catch {
+        /* stdin already closed */
+      }
+      killTree(activeRun)
+      activeRun = null
+    }
+    if (activeSpeech) killTree(activeSpeech)
+    activeSpeech = null
     stopBrain()
   })
 }

@@ -461,6 +461,8 @@ class Brain:
         self.timings: list[ActionTiming] = []
         self.extra_images: list[Frame] = []
         self.interrupted = asyncio.Event()
+        self.paused = False  # host app control: hold before model turns / command dispatch
+        self._paused_total = 0.0  # paused seconds, not counted against max_seconds
         # A terminal confirmation is open, and when the last one opened and
         # closed (time.monotonic): see ANSWER_KEY and _answers_prompt.
         self._answering = False
@@ -1265,6 +1267,24 @@ class Brain:
                 return front
         return front
 
+    async def _wait_if_paused(self) -> None:
+        """Hold while the user paused the run. Stop / Esc twice still end it;
+        held keys and buttons are released on entry so nothing stays pressed."""
+        if not self.paused:
+            return
+        self.print("paused by user")
+        self._log("paused")
+        released = self.executor.release_all()
+        if released:
+            self.print(f"released held input: {' '.join(e.describe() for e in released)}")
+        t0 = self.clock.now()
+        while self.paused and not self.killswitch.stopped and not self.interrupted.is_set():
+            await asyncio.sleep(0.1)
+        self._paused_total += self.clock.now() - t0
+        if not self.killswitch.stopped:
+            self.print("resumed")
+            self._log("resumed")
+
     async def _dispatch(
         self,
         cmd: Command,
@@ -1275,6 +1295,7 @@ class Brain:
     ) -> None:
         """Gate and run one line. `plan` is the `_plan(cmd)` the caller made
         for `assessment`; a fast line checked again gets the same keywords."""
+        await self._wait_if_paused()
         if self._stopping():
             self._not_run(cmd)
             self.confirmed.append(f"{cmd.as_written} (skipped: interrupted)")
@@ -2218,6 +2239,7 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self._paused_total = 0.0
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:
@@ -2241,7 +2263,12 @@ class Brain:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
                 break
-            if self.clock.now() - start > self.cfg.max_seconds:
+            await self._wait_if_paused()
+            if self.killswitch.stopped:
+                result.status = "stopped"
+                result.summary = self.killswitch.reason or "stopped"
+                break
+            if self.clock.now() - start - self._paused_total > self.cfg.max_seconds:
                 result.status = "timeout"
                 break
             if self.interrupted.is_set():
