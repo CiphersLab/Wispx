@@ -1,42 +1,26 @@
 # Wispx videos
 
-Two 1080p MP4 explainers with English voiceover and captions, generated from
-`videos/src/build_videos.py` (Pillow + Windows SAPI TTS + ffmpeg).
+Two real screen-recorded tutorials: 1080p30 MP4, neural voiceover (`en-US-AndrewNeural` via
+`edge-tts`) and burned-in captions.
 
-| Video | Length | File | Poster |
-| --- | --- | --- | --- |
-| How Wispx works | 1:19 | `wispx-how-it-works.mp4` | `posters/wispx-how-it-works-poster.png` |
-| Setup guide: Wispx + OpenCode free models | 1:47 | `wispx-setup-opencode.mp4` | `posters/wispx-setup-opencode-poster.png` |
+| Video | Length | File |
+| --- | --- | --- |
+| Setup with free OpenCode models | 2:03 | `wispx-setup-free-opencode.mp4` |
+| Full tutorial: paid OpenCode plan | 6:13 | `wispx-tutorial-opencode-paid.mp4` |
 
-Both videos show the Wispx logo on the left and the Ciphers Lab logo on the
-right, with `github.com/CiphersLab/Wispx` in the footer.
+## Setup with free OpenCode models (2:03)
 
-## Rebuild
+1. **Install Wispx** — GitHub Releases in Chrome: the Assets list, the `Wispx.Setup` Windows installer (real download click), the SmartScreen note for unsigned builds.
+2. **Install & sign in to OpenCode** — Windows Terminal: `opencode --version`, `opencode auth list`, `opencode models | findstr free`.
+3. **Connect in Wispx** — welcome screen → **Use my OpenCode login** → pick `opencode/deepseek-v4.1-flash-free` → **Connect OpenCode** → skip voice for now.
+4. **Try it with the free offline demo** — Settings → **Demo** → **Dry run** → type a task → send: Wispx plans the steps and says plainly that nothing was clicked or typed. Shown because OpenCode's free models have daily usage limits; the narration says so.
 
-Requires Windows (for the built-in `System.Speech` voice), Python with Pillow
-and numpy, and ffmpeg on `PATH`.
+## Full tutorial: paid OpenCode plan (6:13)
 
-```bash
-python videos/src/build_videos.py
-# or one video:
-python videos/src/build_videos.py how
-python videos/src/build_videos.py setup
-```
-
-The app screenshots in `videos/src/` were captured from the real Electron app
-(`npm run dev` in `desktop/`) via Chrome DevTools Protocol. The dry-run clip
-uses the offline Demo provider with `demo_ecommerce.plan` as its scripted plan
-(`WISPX_FAKE_SCRIPT_FILE`), so no account, network or live input was used.
-
-## Chapters
-
-**How Wispx works** — title · problem (no screenshot-by-screenshot) ·
-architecture (planner, decision model, safety gate, OS executor, feedback
-loop) · four modes · safety · any model (API keys, OpenCode free, Codex,
-local) · outro.
-
-**Setup guide** — title · download from GitHub Releases · install on
-Windows/macOS/Linux · install OpenCode and sign in (`opencode auth login`) ·
-pick a free model (`opencode models`, names ending in `-free`) · connect in
-the app · Dry run with the Word / ecommerce side-hustle prompt · Drive
-confirmation and Esc-twice stop · outro.
+1. **Connect your OpenCode plan** — welcome screen → **Use my OpenCode login** → `opencode-go/deepseek-v4.1-flash` (under "On your OpenCode plan") → **Connect OpenCode**.
+2. **Real Drive run — the Word document** — in the tray popover, ask Wispx to write a short project update and save it to the Desktop as `Wispx-demo-draft.docx`. Confirm **Run live**, **Approve once** for the typed text, watch it type and save the file, and report Done. Long model waits are time-lapsed.
+3. **Real Drive run — the Gmail email** — ask Wispx to fill the open Gmail compose window, attach the Desktop file and send it to info@cipherslab.com. Approvals appear on the card for every click and typed field, for the attachment and for **Send**; Gmail shows *Sending → Message sent*. The model's slow, fiddly moments (retyping fields, hunting for the paperclip) are kept and time-lapsed, and the narration points them out.
+4. **Routines & templates** — **Save as routine** in chat, the Routines list, and a built-in template (*Draft an email*) with its placeholder fields.
+5. **Create with AI & schedule** — the task designer asks its questions and returns an editable draft with fields; fill them, **Save & schedule**, choose **Every week**, keep *Run without confirmation prompts* off, and see it under **Scheduled**.
+6. **Share & community** — Share sheet (**Copy share text**) and the GitHub-hosted **Community** catalog.
+7. **Settings & themes** — provider/model at a glance, appearance (Dark), start at sign-in, diagnostics; chat and routines in the dark theme.

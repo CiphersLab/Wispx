@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from .types import Message
+
 MAX_HISTORY = 16
 MAX_MESSAGE_CHARS = 2000
 MAX_NAME = 60
@@ -172,14 +174,16 @@ def parse_design_reply(text: str) -> dict[str, Any]:
     return {"message": raw[:2000], "ready": False, "draft": None}
 
 
-def _messages_for_model(history: list[dict[str, str]], draft: object) -> list[dict[str, str]]:
+def _messages_for_model(history: list[dict[str, str]], draft: object) -> list[Message]:
     env = environment_summary()
     system = DESIGNER_SYSTEM + "\n\nEnvironment on this computer:\n" + env
     if isinstance(draft, dict):
         clean = clean_draft(draft)
         if clean:
             system += "\n\nCurrent draft (from earlier turns): " + json.dumps(clean, ensure_ascii=False)
-    return [{"role": "system", "content": system}, *history]
+    # Providers expect typed Message objects (they read m.role / m.content); plain dicts raised
+    # AttributeError: 'dict' object has no attribute 'role' for every real provider.
+    return [Message("system", system), *[Message(m["role"], m["content"]) for m in history]]
 
 
 async def collect_stream(stream: AsyncIterator[Any]) -> str:

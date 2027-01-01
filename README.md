@@ -50,17 +50,21 @@ with repeating runs and start-on-login, **sharing and a community catalog**, and
 <sub>Screenshots are rendered from the real desktop UI by `npm run shots` in `desktop/`
 (fixture data, both themes).</sub>
 
-<p align="center"><sub><b>Videos:</b> 1:19 how it works · 1:47 setup guide</sub></p>
+<p align="center"><sub><b>Videos</b> (real screen recordings, neural voiceover + captions): 2:03 setup with free OpenCode models · 6:13 full tutorial with your paid OpenCode plan</sub></p>
 
-**How Wispx works** — 1:19 · voiceover + captions
+**Tutorial: set up Wispx with free OpenCode models** — 2:03 · voiceover + captions
 
-https://github.com/user-attachments/assets/39f56ba8-0050-4c27-8aef-0b7b7c40616d
+▶ [videos/wispx-setup-free-opencode.mp4](videos/wispx-setup-free-opencode.mp4)
 
-**Setup guide: Wispx + OpenCode free models** — 1:47 · voiceover + captions
+Download Wispx from GitHub Releases, sign in to OpenCode in Windows Terminal (`opencode auth login`, `opencode models`), connect a free model (`opencode/deepseek-v4.1-flash-free`) in the welcome screen, and try a first Dry run with the built-in offline demo.
 
-https://github.com/user-attachments/assets/9b38ee22-797f-4701-bb23-9c635989848e
+**Full tutorial: real tasks with your paid OpenCode plan** — 6:13 · voiceover + captions
 
-<sub>The MP4 files are also in <a href="videos/">videos/</a> and attached to the <a href="https://github.com/CiphersLab/Wispx/releases/tag/desktop-v0.1.1">desktop-v0.1.1 release</a>.</sub>
+▶ [videos/wispx-tutorial-opencode-paid.mp4](videos/wispx-tutorial-opencode-paid.mp4)
+
+Connect `opencode-go/deepseek-v4.1-flash`, then watch a real Drive run: Word writes and saves `Wispx-demo-draft.docx` on the Desktop and Gmail emails it to info@cipherslab.com with the file attached — every sensitive step clicked as **Approve once** on the app's card. Then: Save as routine and Templates, Create with AI + a weekly schedule, Share and the Community catalog, Settings and the dark theme. Long model waits are time-lapsed and the narration says so.
+
+<sub>Both MP4s are in <a href="videos/">videos/</a>.</sub>
 
 > Wispx builds on [Freefall](https://github.com/walidboulanouar/freefall) (MIT) and adds
 > much more than a rebrand: a cross-platform **Electron + React + TypeScript desktop app**
